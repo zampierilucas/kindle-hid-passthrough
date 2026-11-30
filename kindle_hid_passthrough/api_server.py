@@ -227,7 +227,8 @@ class RequestHandler(BaseHTTPRequestHandler):
     def _handle_pair_status(self):
         controller = self._controller
         if controller.is_pairing:
-            self._send_json({"ok": True, "pairing": True})
+            pin = config.pairing_pin
+            self._send_json({"ok": True, "pairing": True, **({"pin": pin} if pin else {})})
             return
         if controller.pair_result is not None:
             self._send_json(controller.pair_result)
