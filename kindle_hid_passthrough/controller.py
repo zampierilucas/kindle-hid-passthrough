@@ -169,6 +169,7 @@ class DaemonController:
         if self.is_pairing:
             return
         self.pair_result = None
+        config.pairing_pin = None
         self.is_pairing = True  # Set immediately so status polls see it
         asyncio.run_coroutine_threadsafe(
             self._do_pair(address, protocol, name), self.loop
@@ -197,6 +198,7 @@ class DaemonController:
                 logger.error(f"Pair failed: {errstr(e)}")
                 self.pair_result = {"ok": False, "address": address, "error": str(e)}
             finally:
+                config.pairing_pin = None
                 self.is_pairing = False
                 await self._resume_if_enabled()
 

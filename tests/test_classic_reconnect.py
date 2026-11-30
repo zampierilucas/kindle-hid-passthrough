@@ -62,7 +62,10 @@ def _stub_bumble():
         sys.modules[name] = mod
 
 
-_stub_bumble()
+try:
+    import bumble.hci  # noqa: F401
+except ImportError:
+    _stub_bumble()
 
 import classic  # noqa: E402
 from bumble.hci import HCI_Error, Role  # noqa: E402
