@@ -38,8 +38,10 @@ pcall(require, "ffi/fbink_input_h")
 local HIDPassthrough = InputContainer:extend{
     name = "hidpassthrough",
     is_doc_only = false,
-    footer_symbol = "\u{F293}", -- bt logo, part of NerdFonts
-    footer_symbol_idle = "\u{E7B1}", -- crossed out bt logo, same font
+    -- bt logos, part of NerdFonts
+    footer_symbol = "\u{E7B0}", -- device connected
+    footer_symbol_idle = "\u{E7AE}", -- daemon up, nothing connected
+    footer_symbol_off = "\u{E7B1}", -- daemon off
 
     -- Override in settings/hidpassthrough.lua if your install differs.
     DAEMON_BINARY = "/mnt/us/kindle_hid_passthrough/kindle-hid-passthrough",
@@ -1892,20 +1894,23 @@ function HIDPassthrough:_doToggle(touchmenu_instance)
     end
 end
 
--- Battery level when a device reports one, the BT symbol while a device
--- is connected, the crossed out one while the daemon is up (unless hidden
--- from the menu), otherwise nothing.
+-- Battery level when a device reports one, otherwise a BT symbol for
+-- connected, idle or daemon off (off is hidden when the footer hides
+-- inactive items).
 function HIDPassthrough:_statusText()
     local state, body = self:getState()
-    if state ~= "on" then return end
+    local footer = self.ui.view and self.ui.view.footer
+    local settings = footer and footer.settings or {}
+    local letters = settings.item_prefix == "letters"
+    if state ~= "on" then
+        if settings.all_at_once and settings.hide_empty_generators then return end
+        return letters and T(_("%1 off"), "ʙᴛ") or self.footer_symbol_off
+    end
     local idle = body:find('"connections"%s*:%s*%[%s*%]') ~= nil
     if self._battery and not idle then
         return self:_batteryText()
     end
-    local footer = self.ui.view and self.ui.view.footer
-    if idle and G_reader_settings:isTrue("HIDPassthrough_footer_hide_idle") then return end
-    local prefix = footer and footer.settings and footer.settings.item_prefix
-    if prefix == "letters" then
+    if letters then
         return T(idle and _("%1 idle") or _("%1 on"), "ʙᴛ") -- small caps
     end
     return idle and self.footer_symbol_idle or self.footer_symbol
@@ -2010,17 +2015,6 @@ function HIDPassthrough:addToMainMenu(menu_items)
                     else
                         self:_removeFooterSymbol()
                     end
-                end,
-            },
-            {
-                text = _("Hide status when no device is connected"),
-                enabled_func = function() return self.show_in_footer end,
-                checked_func = function()
-                    return G_reader_settings:isTrue("HIDPassthrough_footer_hide_idle")
-                end,
-                callback = function()
-                    G_reader_settings:flipNilOrFalse("HIDPassthrough_footer_hide_idle")
-                    self:_updateFooter()
                 end,
             },
             {
