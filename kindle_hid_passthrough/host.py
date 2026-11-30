@@ -78,6 +78,7 @@ class DeviceSession:
         self.protocol = protocol
         self.connection = connection
         self.connected_at = time.monotonic()
+        self.drop_reason = None
         self.peer = None
         self.channels = None
         self.uhid_loop = None
@@ -627,7 +628,11 @@ class HIDHost(ClassicMixin, BLEMixin):
 
     def _new_session(self, address: str, protocol: Protocol, connection) -> DeviceSession:
         """Session factory for the protocol mixins (avoids circular imports)."""
-        return DeviceSession(address, protocol, connection)
+        session = DeviceSession(address, protocol, connection)
+        connection.on(
+            'disconnection',
+            lambda reason: setattr(session, 'drop_reason', reason))
+        return session
 
     def _register_session(self, session: DeviceSession):
         self.sessions[session.address] = session
@@ -779,10 +784,21 @@ class HIDHost(ClassicMixin, BLEMixin):
 
         await self.start(pairing=True)
 
-        if protocol == Protocol.CLASSIC:
-            return await self._pair_classic(address)
-        else:
-            return await self._pair_ble(address)
+        pair = self._pair_classic if protocol == Protocol.CLASSIC else self._pair_ble
+        try:
+            return await pair(address)
+        except asyncio.CancelledError:
+            session = self._pairing_session
+            if session is None or session.drop_reason is None:
+                raise
+            reason = session.drop_reason
+            log.error(f"[{protocol.value.upper()}] Pairing failed: device disconnected "
+                      f"(reason={reason} {HCI_Constant.error_name(reason)}) "
+                      f"after {time.monotonic() - session.connected_at:.1f}s")
+            session.connection = None
+            await session.cleanup()
+            self._pairing_session = None
+            return False
 
     async def continue_after_pairing(self):
         """Serve all configured devices, adopting the paired session."""
