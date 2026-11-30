@@ -106,6 +106,7 @@ class Config:
     """Configuration manager"""
 
     _instance = None
+    pairing_pin = None
 
     def __new__(cls):
         if cls._instance is None:

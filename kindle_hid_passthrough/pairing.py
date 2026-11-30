@@ -9,23 +9,11 @@ from bumble.keys import JsonKeyStore
 from bumble.pairing import PairingConfig, PairingDelegate
 from bumble.utils import AsyncRunner
 
+from config import config
 from logging_utils import errstr, log
 
 __all__ = ['AutoAcceptPairingDelegate', 'create_pairing_config', 'create_keystore',
-           'install_legacy_pin_handler', 'current_pin']
-
-# PIN the user must type on a legacy (Bluetooth 2.0) keyboard during pairing,
-# or None. Read by the API server so the UIs can show it.
-_current_pin = None
-
-
-def current_pin():
-    return _current_pin
-
-
-def clear_pin():
-    global _current_pin
-    _current_pin = None
+           'install_legacy_pin_handler']
 
 
 class AutoAcceptPairingDelegate(PairingDelegate):
@@ -89,9 +77,8 @@ def install_legacy_pin_handler(device):
     host.remove_listener('pin_code_request', device.on_pin_code_request)
 
     async def reply(address):
-        global _current_pin
         pin = f"{secrets.randbelow(1_000_000):06d}"
-        _current_pin = pin
+        config.pairing_pin = pin
         log.warning(f"[Classic] Legacy PIN pairing: type {pin} on the keyboard, then press Enter")
         try:
             await host.send_command(
@@ -104,7 +91,7 @@ def install_legacy_pin_handler(device):
             )
         except Exception as e:
             log.warning(f"[Classic] PIN reply failed: {errstr(e)}")
-            clear_pin()
+            config.pairing_pin = None
             await host.send_command(
                 HCI_PIN_Code_Request_Negative_Reply_Command(bd_addr=address)
             )

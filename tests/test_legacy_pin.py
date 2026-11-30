@@ -48,10 +48,7 @@ def test_pin_request_answered_with_shown_pin():
     assert isinstance(command, HCI_PIN_Code_Request_Reply_Command)
     assert command.bd_addr == address
 
-    pin = pairing.current_pin()
+    pin = pairing.config.pairing_pin
     assert pin is not None and len(pin) == 6 and pin.isdigit()
     assert command.pin_code_length == 6
     assert command.pin_code == pin.encode().ljust(16, b'\x00')
-
-    pairing.clear_pin()
-    assert pairing.current_pin() is None
