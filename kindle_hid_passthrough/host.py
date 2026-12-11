@@ -231,10 +231,6 @@ class HIDHost(ClassicMixin, BLEMixin):
         characteristic holds the body alone.
         """
         if session.channels:
-            # ponytail: Classic reports True on any write. HIDP DATA is
-            # fire-and-forget, so a device that ignores the report looks the
-            # same as one that took it. Switch to a GET_REPORT read-back if a
-            # controller ever needs the distinction.
             session.channels.send_output_report(payload)
             return True
         if session.peer:

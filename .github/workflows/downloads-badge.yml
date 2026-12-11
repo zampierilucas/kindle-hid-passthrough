@@ -37,9 +37,6 @@ jobs:
                   | [.created_at, .tag_name, ([.assets[].download_count] | add // 0)] | @tsv' \
             | sort -r | tail -n "+$((KEEP + 1))")
 
-          # ponytail: bank after the delete lands, so a crash mid-loop undercounts by one
-          # release rather than double-counting it. Swap for a durable per-tag ledger if that
-          # single release ever matters.
           for row in ${old[@]+"${old[@]}"}; do
             tag=$(cut -f2 <<<"$row")
             gh release delete "$tag" --repo "$R" --yes --cleanup-tag
