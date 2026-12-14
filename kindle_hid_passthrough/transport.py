@@ -3,6 +3,7 @@
 
 import asyncio
 import os
+import select
 
 # Not in every cross-compiled python bundle, and only the Broadcom UART path
 # needs it.
@@ -130,6 +131,8 @@ class BatchedReads:
     def _drain(self):
         while True:
             try:
+                if not select.select([self._fd], [], [], 0)[0]:
+                    return True
                 data = os.read(self._fd, 65536)
             except BlockingIOError:
                 return True
