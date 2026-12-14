@@ -27,7 +27,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN pip install --no-cache-dir \
     https://github.com/Nuitka/Nuitka/archive/51f7e3703cea42263b0b8bb9029afb74dd48349d.tar.gz \
     ordered-set \
-    bumble==0.0.226
+    bumble==0.0.236
 
 COPY .github/nuitka-plugins/ /build/nuitka-plugins/
 
