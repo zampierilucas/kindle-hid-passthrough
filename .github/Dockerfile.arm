@@ -27,7 +27,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN pip install --no-cache-dir \
     https://github.com/Nuitka/Nuitka/archive/51f7e3703cea42263b0b8bb9029afb74dd48349d.tar.gz \
     ordered-set \
-    bumble==0.0.236
+    click cryptography platformdirs prompt_toolkit pyee websockets \
+    pyserial-asyncio pyserial libusb1 pyusb \
+    && pip install --no-cache-dir --no-deps bumble==0.0.236
 
 COPY .github/nuitka-plugins/ /build/nuitka-plugins/
 
