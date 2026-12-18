@@ -7,6 +7,10 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      kbm_pr:
+        description: kindle-button-mapper-rs PR number to bundle instead of the latest release
+        required: false
 
 jobs:
   build:
@@ -118,17 +122,25 @@ jobs:
       - name: Bundle kindle-button-mapper
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KBM_REPO: zampierilucas/kindle-button-mapper-rs
+          KBM_PR: ${{ inputs.kbm_pr }}
         run: |
           mkdir -p output/button-mapper
-          KBM_VERSION=$(gh release view \
-            --repo zampierilucas/kindle-button-mapper-rs \
-            --json tagName --jq .tagName)
-          echo "Bundling kindle-button-mapper $KBM_VERSION"
-          gh release download "$KBM_VERSION" \
-            --repo zampierilucas/kindle-button-mapper-rs \
-            --pattern 'kindle-button-mapper-armv7.tar.gz' \
-            --output /tmp/kbm.tar.gz
-          tar -xzf /tmp/kbm.tar.gz -C output/button-mapper
+          if [ -n "$KBM_PR" ]; then
+            SHA=$(gh api "repos/$KBM_REPO/pulls/$KBM_PR" --jq .head.sha)
+            RUN=$(gh api "repos/$KBM_REPO/actions/runs?head_sha=$SHA&status=success" \
+              --jq '.workflow_runs[0].id')
+            KBM_VERSION="pr$KBM_PR-${SHA::7}"
+            echo "Bundling kindle-button-mapper $KBM_VERSION from run $RUN"
+            gh run download "$RUN" --repo "$KBM_REPO" \
+              --name kindle-button-mapper-armv7 --dir /tmp/kbm
+          else
+            KBM_VERSION=$(gh release view --repo "$KBM_REPO" --json tagName --jq .tagName)
+            echo "Bundling kindle-button-mapper $KBM_VERSION"
+            gh release download "$KBM_VERSION" --repo "$KBM_REPO" \
+              --pattern 'kindle-button-mapper-armv7.tar.gz' --dir /tmp/kbm
+          fi
+          tar -xzf /tmp/kbm/kindle-button-mapper-armv7.tar.gz -C output/button-mapper
           echo "$KBM_VERSION" > output/button-mapper/VERSION
           chmod +x output/button-mapper/kindle-button-mapper \
                    output/button-mapper/install.sh \
