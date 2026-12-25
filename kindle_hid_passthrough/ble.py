@@ -204,14 +204,25 @@ class BLEMixin:
             identifier=request.identifier,
             result=L2CAP_CONNECTION_PARAMETERS_ACCEPTED_RESULT,
         ))
-        if connection in self._ble_param_updates:
-            log.debug(f"[BLE] Parameter update already in flight for {connection.peer_address}, skipping")
+        pending = connection in self._ble_param_updates
+        self._ble_param_updates[connection] = request
+        if pending:
+            log.debug(f"[BLE] Parameter update already pending for {connection.peer_address}")
             return
-        self._ble_param_updates.add(connection)
-        self._track_task(asyncio.create_task(self._update_ble_conn_params(connection, request)))
+        self._track_task(asyncio.create_task(self._update_ble_conn_params(connection)))
 
-    async def _update_ble_conn_params(self, connection, request):
+    async def _update_ble_conn_params(self, connection):
+        """Apply the requested parameters, holding slave latency back until setup ends."""
         try:
+            session = next((s for s in self.sessions.values() if s.connection is connection), None)
+            setup = session.setup_task if session else None
+            if setup and not setup.done() and self._ble_param_updates[connection].latency:
+                log.info(f"[BLE] Holding parameter update for {connection.peer_address} until setup ends")
+                await asyncio.wait({setup})
+                if setup.cancelled() or session.closed or not session.is_alive():
+                    return
+
+            request = self._ble_param_updates[connection]
             with closing(EventWatcher()) as watcher:
                 result = asyncio.get_running_loop().create_future()
                 watcher.once(connection, connection.EVENT_CONNECTION_PARAMETERS_UPDATE, lambda: result.set_result(0))
@@ -235,7 +246,7 @@ class BLEMixin:
         except Exception as e:
             log.warning(f"[BLE] Connection parameter update failed: {errstr(e)}")
         finally:
-            self._ble_param_updates.discard(connection)
+            self._ble_param_updates.pop(connection, None)
 
     async def _read_ble_battery(self, session):
         """Subscribe to Battery Level (0x2A19) and read it once, if present."""
@@ -586,6 +597,7 @@ class BLEMixin:
     async def _process_ble_report_char(self, session, char):
         """Process a BLE Report characteristic."""
         await session.peer.discover_descriptors(characteristic=char)
+        char.descriptors_discovered = bool(char.descriptors)
 
         report_id = 0
         report_type = HID_REPORT_TYPE_INPUT
