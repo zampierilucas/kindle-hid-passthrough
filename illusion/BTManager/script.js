@@ -31,6 +31,12 @@ var BTManager = (function() {
     var detailLightsOn = null;
     var lightsBusy = false;
     var scanResultCount = 0;
+    var reportCategory = "pairing";
+    var reportBusy = false;
+    var bannerCategory = "other";
+    var bannerSummary = "";
+    var bannerDismissedMsg = "";
+    var statusFailCount = 0;
 
     // Currently viewed device in detail overlay
     var detailDevice = null;
@@ -75,6 +81,51 @@ var BTManager = (function() {
         try {
             xhr.open("GET", url, true);
             xhr.send(null);
+        } catch (e) {
+            done = true;
+            clearTimeout(timeout);
+            callback(null, "Connection failed");
+        }
+    }
+
+    function postRequest(path, payload, callback, timeoutMs) {
+        var xhr = new XMLHttpRequest();
+        var url = HELPER_URL + path;
+        var timedOut = false;
+        var done = false;
+
+        var timeout = setTimeout(function() {
+            timedOut = true;
+            if (!done) {
+                xhr.abort();
+                callback(null, "Request timed out");
+            }
+        }, timeoutMs || 30000);
+
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState === 4) {
+                done = true;
+                clearTimeout(timeout);
+                if (timedOut) return;
+                if (xhr.status === 200) {
+                    var data = null;
+                    try {
+                        data = JSON.parse(xhr.responseText);
+                    } catch (e) {
+                        callback(null, "Invalid JSON response");
+                        return;
+                    }
+                    callback(data, null);
+                } else {
+                    callback(null, "HTTP " + xhr.status);
+                }
+            }
+        };
+
+        try {
+            xhr.open("POST", url, true);
+            xhr.setRequestHeader("Content-Type", "application/json");
+            xhr.send(JSON.stringify(payload || {}));
         } catch (e) {
             done = true;
             clearTimeout(timeout);
@@ -246,10 +297,21 @@ var BTManager = (function() {
     function updateStatus() {
         request("/status", function(data, err) {
             if (err) {
+                statusFailCount++;
                 setToggleUI(false);
                 lastStatusJson = "";
+                if (statusFailCount >= 2) {
+                    showErrorBanner(
+                        "Daemon is not running (" + err + "). If it crashed on startup, connect Kindle via USB and check hid-report.txt.",
+                        "crash",
+                        "",
+                        false
+                    );
+                }
                 return;
             }
+
+            statusFailCount = 0;
 
             var json = JSON.stringify(data);
             if (json === lastStatusJson) return;
@@ -257,6 +319,12 @@ var BTManager = (function() {
 
             var running = data.daemon_running;
             setToggleUI(running);
+
+            if (data.init_error) {
+                showErrorBanner(data.init_error, "crash", data.init_error, true);
+            } else if (bannerCategory === "crash") {
+                hideErrorBanner();
+            }
 
             var conns = getConnections(data);
             renderDeviceLists(data.devices, conns);
@@ -566,6 +634,7 @@ var BTManager = (function() {
         request("/scan", function(data, err) {
             if (err) {
                 showMessage("Scan error: " + err, true);
+                showErrorBanner("Scan failed: " + err, "connect", "Scan failed: " + err, true);
                 resetScanUI();
                 return;
             }
@@ -614,7 +683,9 @@ var BTManager = (function() {
                         showMessage("No HID devices found", false);
                     }
                 } else {
-                    showMessage(data && data.error ? data.error : "Scan failed", true);
+                    var scanErr = (data && data.error) ? data.error : "Scan failed";
+                    showMessage(scanErr, true);
+                    showErrorBanner("Scan failed: " + scanErr, "connect", "Scan failed: " + scanErr, true);
                 }
             });
         }, 2000);
@@ -708,6 +779,7 @@ var BTManager = (function() {
         request(url, function(data, err) {
             if (err) {
                 showMessage("Pair error: " + err, true);
+                showErrorBanner("Pairing failed: " + err, "pairing", (name || addr || "") + " - " + err, true);
                 resetPairUI();
                 return;
             }
@@ -737,7 +809,9 @@ var BTManager = (function() {
                     getEl("availableSection").style.display = "none";
                     updateStatus();
                 } else {
-                    showMessage(data && data.error ? data.error : "Pairing failed", true);
+                    var pairErr = (data && data.error) ? data.error : "Pairing failed";
+                    showMessage(pairErr, true);
+                    showErrorBanner("Pairing failed: " + pairErr, "pairing", pairErr, true);
                 }
             });
         }, 2000);
@@ -891,6 +965,143 @@ var BTManager = (function() {
         getEl("aboutOverlay").className = "about-overlay";
     }
 
+    // ---- Error Banner & Report Problem ----
+
+    function showErrorBanner(text, category, summary, canReport) {
+        if (!text || text === bannerDismissedMsg) return;
+        bannerCategory = category || "other";
+        bannerSummary = summary || "";
+        setText(getEl("errorBannerText"), text);
+        getEl("btnBannerReport").style.display = (canReport === false) ? "none" : "";
+        getEl("errorBanner").style.display = "block";
+    }
+
+    function hideErrorBanner(remember) {
+        if (remember) {
+            var el = getEl("errorBannerText");
+            bannerDismissedMsg = el ? (el.textContent || el.innerText || "") : "";
+        }
+        getEl("errorBanner").style.display = "none";
+    }
+
+    function setReportCategory(cat) {
+        reportCategory = cat || "other";
+        var wrap = getEl("reportChips");
+        if (!wrap) return;
+        var btns = wrap.getElementsByTagName("button");
+        for (var i = 0; i < btns.length; i++) {
+            var c = btns[i].getAttribute("data-cat");
+            btns[i].className = (c === reportCategory) ? "chip chip-active" : "chip";
+        }
+    }
+
+    function openReportOverlay(category, prefillSummary) {
+        hideLogs();
+        hideDeviceDetail();
+        setReportCategory(category || "pairing");
+        getEl("reportSummary").value = prefillSummary || "";
+        getEl("reportBusy").style.display = "none";
+        getEl("btnReportUpload").disabled = false;
+        getEl("btnReportSave").disabled = false;
+        getEl("reportForm").style.display = "block";
+        getEl("reportResult").style.display = "none";
+        window.scrollTo(0, 0);
+        getEl("reportOverlay").className = "report-overlay visible";
+    }
+
+    function closeReportOverlay() {
+        getEl("reportOverlay").className = "report-overlay";
+    }
+
+    function submitReport(upload) {
+        if (reportBusy) return;
+        reportBusy = true;
+        var busyEl = getEl("reportBusy");
+        setText(busyEl, upload ? "Uploading diagnostics..." : "Saving to Kindle USB storage...");
+        busyEl.style.display = "block";
+        getEl("btnReportUpload").disabled = true;
+        getEl("btnReportSave").disabled = true;
+
+        var summary = (getEl("reportSummary").value || "").replace(/^\s+|\s+$/g, "");
+        postRequest("/report", {
+            category: reportCategory,
+            summary: summary,
+            upload: !!upload
+        }, function(data, err) {
+            reportBusy = false;
+            busyEl.style.display = "none";
+            getEl("btnReportUpload").disabled = false;
+            getEl("btnReportSave").disabled = false;
+            renderReportResult(upload, data, err);
+        }, 30000);
+    }
+
+    function renderReportResult(wantedUpload, data, err) {
+        getEl("reportForm").style.display = "none";
+        getEl("reportResult").style.display = "block";
+
+        var titleEl = getEl("reportResultTitle");
+        var msgEl = getEl("reportResultMsg");
+        var qrWrap = getEl("reportQrWrap");
+        var qrBox = getEl("reportQr");
+        var urlEl = getEl("reportUrl");
+        var savedEl = getEl("reportSavedNote");
+        var retryBtn = getEl("btnReportRetry");
+
+        qrWrap.style.display = "none";
+        savedEl.style.display = "none";
+        retryBtn.style.display = "none";
+        qrBox.innerHTML = "";
+
+        if (err || !data) {
+            setText(titleEl, "Could not send report");
+            setText(msgEl, err || "Daemon unreachable");
+            retryBtn.style.display = wantedUpload ? "block" : "none";
+            return;
+        }
+
+        if (data.ok && data.uploaded) {
+            var num = data.issue_number ? ("#" + data.issue_number) : "";
+            setText(titleEl, data.duplicate ? ("Already reported (" + num + ")") : ("Issue " + num + " created"));
+            setText(msgEl, "Thank you! Diagnostics were uploaded.");
+            if (data.url) {
+                setText(urlEl, data.url);
+                qrWrap.style.display = "block";
+                if (typeof KindleQR !== "undefined") {
+                    var qrSize = (window.innerWidth && window.innerWidth <= 700) ? 200 : 320;
+                    KindleQR.render(qrBox, data.url, qrSize);
+                }
+            }
+            if (data.saved_path) {
+                setText(savedEl, "Copy also saved to Kindle USB storage: " + data.saved_path.replace(/^\/mnt\/us\//, ""));
+                savedEl.style.display = "block";
+            }
+            return;
+        }
+
+        if (data.ok && !data.uploaded) {
+            setText(titleEl, "Saved to Kindle USB");
+            setText(msgEl, "Plug your Kindle into a computer and attach this file to a GitHub issue:");
+            setText(savedEl, (data.saved_path || "/mnt/us/hid-report.txt").replace(/^\/mnt\/us\//, ""));
+            savedEl.style.display = "block";
+            return;
+        }
+
+        // Upload failed (offline / Airplane Mode / rate limited)
+        setText(titleEl, "Upload failed");
+        setText(msgEl, data.error || "Could not reach report server.");
+        if (data.saved_path) {
+            setText(
+                savedEl,
+                "Saved locally to Kindle USB storage as " +
+                data.saved_path.replace(/^\/mnt\/us\//, "") +
+                ". You can plug into a computer and attach it to a GitHub issue."
+            );
+            savedEl.style.display = "block";
+        }
+        retryBtn.style.display = "block";
+    }
+
     // ---- Confirm Dialog ----
 
     function showConfirm(message, action) {
@@ -958,6 +1169,29 @@ var BTManager = (function() {
         bindBtn("footerAbout", showAbout);
         bindBtn("footerUpdate", showAbout);
         bindBtn("btnAboutClose", hideAbout);
+        bindBtn("footerReport", function() { openReportOverlay("other", ""); });
+        bindBtn("btnDebugReport", function() { openReportOverlay("other", ""); });
+        bindBtn("btnBannerReport", function() { openReportOverlay(bannerCategory, bannerSummary); });
+        bindBtn("btnBannerDismiss", function() { hideErrorBanner(true); });
+        bindBtn("btnHidWarnReport", function() { openReportOverlay("no-input", "Connected but no UHID input device"); });
+        bindBtn("btnDetailWarnReport", function() {
+            var devName = detailDevice ? (detailDevice.name || detailDevice.address || "") : "";
+            openReportOverlay("no-input", (devName ? devName + ": " : "") + "no UHID input device");
+        });
+        bindBtn("btnReportClose", closeReportOverlay);
+        bindBtn("btnReportDone", closeReportOverlay);
+        bindBtn("btnReportUpload", function() { submitReport(true); });
+        bindBtn("btnReportSave", function() { submitReport(false); });
+        bindBtn("btnReportRetry", function() { submitReport(true); });
+        var reportChipsEl = getEl("reportChips");
+        if (reportChipsEl) {
+            reportChipsEl.addEventListener("click", function(e) {
+                var t = e.target;
+                if (t && t.getAttribute && t.getAttribute("data-cat")) {
+                    setReportCategory(t.getAttribute("data-cat"));
+                }
+            }, false);
+        }
         bindBtn("btnDetailClose", hideDeviceDetail);
         bindBtn("btnDetailAction", detailAction);
         bindBtn("btnDetailRemove", detailRemove);

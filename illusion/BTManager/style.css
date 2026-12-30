@@ -513,6 +513,176 @@ html {
     text-align: center;
 }
 
+.btn-inline-report {
+    margin-top: 10px;
+    margin-bottom: 0;
+    min-height: 58px;
+    padding: 10px 20px;
+    font-size: 30px;
+}
+
+/* ---- Contextual Error Banner ---- */
+
+.error-banner {
+    margin: 8px 0 10px 0;
+    padding: 14px 16px;
+    border: 3px dashed #000;
+    background: #fff;
+}
+
+.error-banner-text {
+    font-size: 30px;
+    font-weight: bold;
+    margin-bottom: 12px;
+    line-height: 1.3;
+    word-wrap: break-word;
+}
+
+.error-banner-actions {
+    overflow: hidden;
+}
+
+.btn-small-pad {
+    min-height: 58px;
+    padding: 10px 14px;
+    font-size: 30px;
+}
+
+/* ---- Report Problem Overlay ---- */
+
+.report-overlay {
+    display: none;
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: #fff;
+    z-index: 95;
+    padding: 8px 20px 20px 20px;
+    overflow-y: auto;
+}
+
+.report-overlay.visible {
+    display: block;
+}
+
+.report-privacy {
+    font-size: 28px;
+    line-height: 1.35;
+    padding: 12px 14px;
+    border: 2px solid #000;
+    margin-bottom: 10px;
+}
+
+.report-chips {
+    overflow: hidden;
+    margin: 6px 0 10px 0;
+}
+
+.chip {
+    display: inline-block;
+    padding: 12px 20px;
+    margin: 0 10px 10px 0;
+    font-size: 30px;
+    font-weight: bold;
+    font-family: sans-serif;
+    border: 3px solid #000;
+    background: #fff;
+    color: #000;
+    cursor: pointer;
+    -webkit-appearance: none;
+    -webkit-border-radius: 6px;
+    border-radius: 6px;
+}
+
+.chip.chip-active {
+    background: #000;
+    color: #fff;
+}
+
+.report-input {
+    display: block;
+    width: 100%;
+    min-height: 68px;
+    padding: 12px 14px;
+    font-size: 34px;
+    font-family: sans-serif;
+    border: 3px solid #000;
+    background: #fff;
+    color: #000;
+    margin: 6px 0 16px 0;
+    -webkit-appearance: none;
+}
+
+.report-busy {
+    font-size: 34px;
+    font-weight: bold;
+    text-align: center;
+    padding: 14px 0;
+}
+
+.report-actions {
+    margin-top: 14px;
+}
+
+.btn-primary-solid {
+    background: #000;
+    color: #fff;
+}
+
+.btn-primary-solid:active,
+.btn-primary-solid.btn-active {
+    background: #fff;
+    color: #000;
+}
+
+.report-result-title {
+    font-size: 44px;
+    font-weight: bold;
+    text-align: center;
+    margin: 14px 0 8px 0;
+}
+
+.report-result-msg {
+    font-size: 32px;
+    text-align: center;
+    margin-bottom: 16px;
+    line-height: 1.35;
+}
+
+.report-qr-wrap {
+    text-align: center;
+    margin: 12px 0 16px 0;
+}
+
+.report-qr {
+    display: inline-block;
+    border: 3px solid #000;
+    padding: 6px;
+    background: #fff;
+}
+
+.report-qr-hint {
+    font-size: 28px;
+    margin-top: 10px;
+}
+
+.report-url {
+    font-family: monospace;
+    font-size: 21px;
+    margin-top: 8px;
+    word-break: break-all;
+}
+
+.report-saved-note {
+    font-size: 28px;
+    padding: 12px 14px;
+    border: 2px dashed #000;
+    margin: 12px 0;
+    line-height: 1.35;
+}
+
 /* ---- Confirm dialog overlay ---- */
 
 .overlay {
@@ -693,6 +863,7 @@ html {
     margin-top: 12px;
     padding-top: 12px;
     border-top: 2px solid #000;
+    overflow: hidden;
 }
 
 /* ---- About overlay ---- */
@@ -876,4 +1047,13 @@ html {
     .about-qr-url { font-size: 12px; min-height: 32px; }
     .update-badge { margin-left: 6px; padding: 1px 6px; font-size: 13px; }
     .about-update-banner { margin: 6px 0 4px 0; padding: 7px 10px; font-size: 15px; }
+    .btn-inline-report, .btn-small-pad { min-height: 36px; padding: 6px 10px; font-size: 17px; }
+    .error-banner { padding: 8px 10px; }
+    .error-banner-text { font-size: 17px; margin-bottom: 8px; }
+    .report-privacy, .report-qr-hint, .report-saved-note { font-size: 16px; }
+    .chip { font-size: 17px; padding: 7px 12px; margin: 0 6px 6px 0; border-width: 2px; }
+    .report-input { font-size: 19px; min-height: 38px; padding: 7px 10px; }
+    .report-result-title { font-size: 25px; }
+    .report-result-msg, .report-busy { font-size: 18px; }
+    .report-url { font-size: 14px; }
 }

@@ -65,9 +65,38 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
         self.send_header('Connection', 'close')
         self.end_headers()
         self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        self.send_header('Connection', 'close')
+        self.end_headers()
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        try:
+            length = int(self.headers.get('Content-Length') or '0')
+        except ValueError:
+            length = 0
+        if length > 8192:
+            self._send_json({"ok": False, "error": "Request body too large"})
+            return
+        raw = self.rfile.read(length) if length > 0 else b''
+
+        match path:
+            case '/report':
+                self._handle_report(raw)
+            case _:
+                self._send_json({"ok": False, "error": "Not found"})
 
     def do_GET(self):
         parsed = urlparse(self.path)
@@ -116,6 +145,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._handle_logs(param('lines'))
             case '/update-check':
                 self._handle_update_check(param('force'))
+            case '/diagnostics':
+                self._handle_diagnostics()
             case _:
                 self._send_json({"ok": False, "error": "Not found"})
 
@@ -326,3 +357,42 @@ class RequestHandler(BaseHTTPRequestHandler):
         force = force_str in ('1', 'true', 'yes')
         self._send_json(check_for_update(force=force))
 
+    def _handle_diagnostics(self):
+        from diagnostics import collect_diagnostics, get_system_meta
+        meta = get_system_meta()
+        self._send_json({
+            "ok": True,
+            "model": meta["model"],
+            "firmware": meta["firmware"],
+            "version": meta["version"],
+            "diagnostics": collect_diagnostics(redact_serial=True),
+        })
+
+    def _handle_report(self, raw_body: bytes):
+        from report import submit_report
+
+        data = {}
+        if raw_body:
+            try:
+                data = json.loads(raw_body.decode('utf-8', errors='replace'))
+                if not isinstance(data, dict):
+                    data = {}
+            except ValueError:
+                self._send_json({"ok": False, "error": "Invalid JSON body"})
+                return
+
+        category = data.get('category', 'other')
+        summary = data.get('summary', '')
+        upload = bool(data.get('upload', True))
+
+        extra_error = None
+        if self._controller is not None:
+            extra_error = self._controller.init_error or self._controller.last_error
+
+        result = submit_report(
+            category=category,
+            summary=summary,
+            upload=upload,
+            extra_error=extra_error,
+        )
+        self._send_json(result)

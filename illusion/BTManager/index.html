@@ -10,6 +10,15 @@
 
     <div id="messageBar" class="message-bar"></div>
 
+    <!-- Contextual failure banner (shown on init/scan/pair failures) -->
+    <div id="errorBanner" class="error-banner" style="display:none;">
+        <div id="errorBannerText" class="error-banner-text"></div>
+        <div class="error-banner-actions">
+            <button id="btnBannerReport" class="btn btn-half btn-small-pad">Send Report</button>
+            <button id="btnBannerDismiss" class="btn btn-half btn-small-pad">Dismiss</button>
+        </div>
+    </div>
+
     <!-- Bluetooth toggle row -->
     <div class="toggle-row">
         <span class="toggle-label">Bluetooth</span>
@@ -25,7 +34,8 @@
             <div class="section-label">Connected</div>
             <div id="connectedList" class="device-list"></div>
             <div id="hidWarning" class="hid-warning" style="display:none;">
-                No input device. Page turns won't work. Try restarting the daemon.
+                <div>No input device. Page turns won't work. Try restarting the daemon.</div>
+                <button id="btnHidWarnReport" class="btn btn-inline-report">Send Report</button>
             </div>
         </div>
 
@@ -71,7 +81,7 @@
 
     <!-- Footer -->
     <div id="footer" class="footer">
-        <span id="footerVersion">BT Manager</span><span id="footerUpdate" class="update-badge" style="display:none;"></span> &middot; <span id="footerDebug" class="footer-link">Debug</span> &middot; <span id="footerAbout" class="footer-link">About</span>
+        <span id="footerVersion">BT Manager</span><span id="footerUpdate" class="update-badge" style="display:none;"></span> &middot; <span id="footerDebug" class="footer-link">Debug</span> &middot; <span id="footerReport" class="footer-link">Report</span> &middot; <span id="footerAbout" class="footer-link">About</span>
     </div>
 
     <!-- Device detail overlay -->
@@ -106,7 +116,8 @@
             <div id="detailHid" style="display:none;">
                 <div class="section-label">HID</div>
                 <div id="detailHidWarning" class="hid-warning" style="display:none;">
-                    No input device created. Page turns won't work.
+                    <div>No input device created. Page turns won't work.</div>
+                    <button id="btnDetailWarnReport" class="btn btn-inline-report">Send Report</button>
                 </div>
                 <div class="detail-row">
                     <span class="detail-label">UHID Device</span>
@@ -156,7 +167,51 @@
             <button id="btnLogDown" class="btn btn-half btn-stop">&#x25BC; Down</button>
         </div>
         <div class="utility-section">
-            <button id="btnClearCache" class="btn btn-danger">Clear HID Cache</button>
+            <button id="btnDebugReport" class="btn btn-half">Report Problem</button>
+            <button id="btnClearCache" class="btn btn-half btn-danger">Clear Cache</button>
+        </div>
+    </div>
+
+    <!-- Report Problem overlay -->
+    <div id="reportOverlay" class="report-overlay">
+        <div class="log-header">
+            <span class="log-title">Report Problem</span>
+            <button id="btnReportClose" class="btn-close">&times;</button>
+        </div>
+        <div id="reportForm">
+            <div class="report-privacy">
+                Sends Kindle model, firmware, Bluetooth/UHID diagnostics, and recent logs to GitHub.
+                Serial number is redacted; no books or account data. Always saves a copy to Kindle USB storage (<b>hid-report.txt</b>).
+            </div>
+            <div class="section-label">What went wrong?</div>
+            <div id="reportChips" class="report-chips">
+                <button class="chip chip-active" data-cat="pairing">Won't pair</button>
+                <button class="chip" data-cat="connect">Won't connect</button>
+                <button class="chip" data-cat="no-input">No page turns</button>
+                <button class="chip" data-cat="crash">Crash / startup</button>
+                <button class="chip" data-cat="other">Other</button>
+            </div>
+            <div class="section-label">Optional note</div>
+            <input id="reportSummary" class="report-input" type="text" maxlength="200" placeholder="e.g. 8BitDo Micro" />
+            <div id="reportBusy" class="report-busy" style="display:none;">Uploading report...</div>
+            <div class="report-actions">
+                <button id="btnReportUpload" class="btn btn-primary-solid">Upload &amp; Create Issue</button>
+                <button id="btnReportSave" class="btn">Save to USB Only</button>
+            </div>
+        </div>
+        <div id="reportResult" style="display:none;">
+            <div id="reportResultTitle" class="report-result-title"></div>
+            <div id="reportResultMsg" class="report-result-msg"></div>
+            <div id="reportQrWrap" class="report-qr-wrap" style="display:none;">
+                <div id="reportQr" class="report-qr"></div>
+                <div class="report-qr-hint">Scan with your phone to add details or follow updates</div>
+                <div id="reportUrl" class="report-url"></div>
+            </div>
+            <div id="reportSavedNote" class="report-saved-note" style="display:none;"></div>
+            <div class="report-actions">
+                <button id="btnReportRetry" class="btn" style="display:none;">Retry Upload</button>
+                <button id="btnReportDone" class="btn">Done</button>
+            </div>
         </div>
     </div>
 
@@ -215,6 +270,7 @@
         </div>
     </div>
 
+    <script src="qr.js"></script>
     <script src="script.js"></script>
 </body>
 </html>
