@@ -222,19 +222,3 @@ jobs:
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Create dev prerelease
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: dev-${{ steps.stamp.outputs.sha }}
-          name: Dev build ${{ steps.stamp.outputs.sha }}
-          files: |
-            kindle-hid-passthrough-armv7.tar.xz
-            kindle-hid-passthrough.kpkg
-            scripts/install_hid_passthrough.sh
-          prerelease: true
-          make_latest: "false"
-          generate_release_notes: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
