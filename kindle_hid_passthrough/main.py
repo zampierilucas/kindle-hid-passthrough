@@ -194,6 +194,10 @@ def main():
                         help='Scan BLE and Classic sequentially')
     parser.add_argument('--diagnostics', action='store_true',
                         help='Print a read-only diagnostics dump for bug reports')
+    parser.add_argument('--unredacted', action='store_true',
+                        help='Include full Kindle serial in --diagnostics output')
+    parser.add_argument('--save-report', action='store_true',
+                        help='Write a redacted diagnostic report to /mnt/us/hid-report.txt')
 
     args = parser.parse_args()
 
@@ -204,15 +208,29 @@ def main():
 
     if args.diagnostics:
         from diagnostics import run_diagnostics
-        run_diagnostics()
+        run_diagnostics(redact_serial=not args.unredacted)
+        return
+
+    if args.save_report:
+        from report import submit_report
+        res = submit_report(upload=False)
+        if res.get('ok'):
+            print(f"Saved report to {res['saved_path']}")
+        else:
+            print(f"Failed to save report: {res.get('error')}", file=sys.stderr)
+            sys.exit(1)
         return
 
     log.info(f"Kindle HID Passthrough v{get_version()}")
     log.info(f"Config base path: {config.base_path}")
 
     if not config.transport:
-        log.error("No HCI transport available - unsupported Kindle model or "
-                  "missing BT device node (see errors above)")
+        msg = ("No HCI transport available - unsupported Kindle model or "
+               "missing BT device node")
+        log.error(msg)
+        if args.daemon:
+            asyncio.run(daemon_main(init_error=msg))
+            return
         sys.exit(1)
 
     protocol_override = None

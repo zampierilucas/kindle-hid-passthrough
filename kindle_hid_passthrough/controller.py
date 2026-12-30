@@ -36,6 +36,8 @@ class DaemonController:
         self._op_lock = asyncio.Lock()
         self._suspended_by_system = False
         self.bt_enabled = True
+        self.init_error = None
+        self.last_error = None
 
         # Scan state
         self.scan_result = None
@@ -67,6 +69,10 @@ class DaemonController:
             "pairing": self.is_pairing,
             "cursor_running": self.cursor_running(),
         }
+        if self.init_error:
+            status["init_error"] = self.init_error
+        if self.last_error:
+            status["last_error"] = self.last_error
 
         conn = self.daemon.connection_state
         status["connections"] = conn.get("connections", [])
@@ -155,8 +161,10 @@ class DaemonController:
                     "ok": True,
                     "devices": self._scan_live_devices,
                 }
+                self.last_error = None
             except Exception as e:
                 logger.error(f"Scan failed: {errstr(e)}")
+                self.last_error = f"Scan failed: {errstr(e)}"
                 self.scan_result = {"ok": False, "error": str(e)}
             finally:
                 self.is_scanning = False
@@ -188,6 +196,9 @@ class DaemonController:
                 success = await self.daemon.pair(address, protocol, name)
                 if success:
                     config.add_device(address, protocol, name)
+                    self.last_error = None
+                else:
+                    self.last_error = f"Pairing failed ({address})"
                 self.pair_result = {
                     "ok": success,
                     "address": address,
@@ -196,6 +207,7 @@ class DaemonController:
                 }
             except Exception as e:
                 logger.error(f"Pair failed: {errstr(e)}")
+                self.last_error = f"Pair failed ({address}): {errstr(e)}"
                 self.pair_result = {"ok": False, "address": address, "error": str(e)}
             finally:
                 config.pairing_pin = None
