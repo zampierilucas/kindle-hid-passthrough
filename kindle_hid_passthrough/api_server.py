@@ -55,40 +55,76 @@ class APIServer(ThreadingMixIn, HTTPServer):
 class RequestHandler(BaseHTTPRequestHandler):
     """HTTP request handler for BTManager API."""
 
+    timeout = 15
+
     def log_message(self, _format, *args):
         """Suppress default stderr logging."""
         pass
 
-    def _send_json(self, data):
+    def _allowed_origin(self):
+        """Only accept absent Origin or Mesquite's local file:// Origin ('null' / 'file://')."""
+        origin = self.headers.get('Origin')
+        if origin is None:
+            return None
+        if origin in ('null', 'file://'):
+            return origin
+        return False
+
+    def _check_request_origin(self):
+        """Block cross-origin webpages and DNS rebinding attacks."""
+        host = (self.headers.get('Host') or '').strip().lower()
+        allowed_hosts = {
+            f'localhost:{PORT}',
+            f'127.0.0.1:{PORT}',
+            'localhost',
+            '127.0.0.1',
+        }
+        if host and host not in allowed_hosts:
+            self._send_json({"ok": False, "error": "Forbidden host"}, status=403)
+            return False
+        if self._allowed_origin() is False:
+            self._send_json({"ok": False, "error": "Forbidden origin"}, status=403)
+            return False
+        return True
+
+    def _send_json(self, data, status=200):
         body = json.dumps(data).encode('utf-8')
-        self.send_response(200)
+        self.send_response(status)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(body)))
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        allowed_origin = self._allowed_origin()
+        if allowed_origin:
+            self.send_header('Access-Control-Allow-Origin', allowed_origin)
+            self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+            self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Kindle-App')
         self.send_header('Connection', 'close')
         self.end_headers()
         self.wfile.write(body)
 
     def do_OPTIONS(self):
+        if not self._check_request_origin():
+            return
         self.send_response(204)
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        allowed_origin = self._allowed_origin()
+        if allowed_origin:
+            self.send_header('Access-Control-Allow-Origin', allowed_origin)
+            self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+            self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Kindle-App')
         self.send_header('Connection', 'close')
         self.end_headers()
 
     def do_POST(self):
+        if not self._check_request_origin():
+            return
         parsed = urlparse(self.path)
         path = parsed.path
 
         try:
             length = int(self.headers.get('Content-Length') or '0')
         except ValueError:
-            length = 0
-        if length > 8192:
-            self._send_json({"ok": False, "error": "Request body too large"})
+            length = -1
+        if length < 0 or length > 8192:
+            self._send_json({"ok": False, "error": "Request body too large"}, status=413)
             return
         raw = self.rfile.read(length) if length > 0 else b''
 
@@ -96,9 +132,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             case '/report':
                 self._handle_report(raw)
             case _:
-                self._send_json({"ok": False, "error": "Not found"})
+                self._send_json({"ok": False, "error": "Not found"}, status=404)
 
     def do_GET(self):
+        if not self._check_request_origin():
+            return
         parsed = urlparse(self.path)
         path = parsed.path
         params = parse_qs(parsed.query)
@@ -371,19 +409,35 @@ class RequestHandler(BaseHTTPRequestHandler):
     def _handle_report(self, raw_body: bytes):
         from report import submit_report
 
-        data = {}
-        if raw_body:
-            try:
-                data = json.loads(raw_body.decode('utf-8', errors='replace'))
-                if not isinstance(data, dict):
-                    data = {}
-            except ValueError:
-                self._send_json({"ok": False, "error": "Invalid JSON body"})
-                return
+        content_type = (self.headers.get('Content-Type') or '').lower()
+        if not content_type.startswith('application/json'):
+            self._send_json({"ok": False, "error": "Content-Type must be application/json"}, status=415)
+            return
+
+        if (self.headers.get('X-Kindle-App') or '').strip() != 'btmanager':
+            self._send_json({"ok": False, "error": "Missing X-Kindle-App header"}, status=403)
+            return
+
+        if not raw_body:
+            self._send_json({"ok": False, "error": "Empty request body"}, status=400)
+            return
+
+        try:
+            data = json.loads(raw_body.decode('utf-8', errors='replace'))
+        except ValueError:
+            self._send_json({"ok": False, "error": "Invalid JSON body"}, status=400)
+            return
+
+        if not isinstance(data, dict):
+            self._send_json({"ok": False, "error": "JSON body must be an object"}, status=400)
+            return
 
         category = data.get('category', 'other')
         summary = data.get('summary', '')
-        upload = bool(data.get('upload', True))
+        upload = data.get('upload') is True
+        if not isinstance(category, str) or not isinstance(summary, str):
+            self._send_json({"ok": False, "error": "Invalid field types"}, status=400)
+            return
 
         extra_error = None
         if self._controller is not None:

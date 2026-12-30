@@ -125,6 +125,7 @@ var BTManager = (function() {
         try {
             xhr.open("POST", url, true);
             xhr.setRequestHeader("Content-Type", "application/json");
+            xhr.setRequestHeader("X-Kindle-App", "btmanager");
             xhr.send(JSON.stringify(payload || {}));
         } catch (e) {
             done = true;
@@ -175,7 +176,8 @@ var BTManager = (function() {
         return str.replace(/&/g, "&amp;")
                   .replace(/</g, "&lt;")
                   .replace(/>/g, "&gt;")
-                  .replace(/"/g, "&quot;");
+                  .replace(/"/g, "&quot;")
+                  .replace(/'/g, "&#39;");
     }
 
     // Assign log text as a text node rather than markup. escapeHtml is enough for
@@ -797,7 +799,7 @@ var BTManager = (function() {
                 }
                 if (data && data.pairing) {
                     getEl("pairMessage").innerHTML = data.pin
-                        ? "Type <b>" + data.pin + "</b> on the keyboard, then press Enter"
+                        ? "Type <b>" + escapeHtml(data.pin) + "</b> on the keyboard, then press Enter"
                         : "Pairing in progress...";
                     pollPairStatus();
                     return;
@@ -1064,13 +1066,17 @@ var BTManager = (function() {
             var num = data.issue_number ? ("#" + data.issue_number) : "";
             setText(titleEl, data.duplicate ? ("Already reported (" + num + ")") : ("Issue " + num + " created"));
             setText(msgEl, "Thank you! Diagnostics were uploaded.");
-            if (data.url) {
-                setText(urlEl, data.url);
-                qrWrap.style.display = "block";
+            var validIssueUrl = (typeof data.url === "string" &&
+                /^https:\/\/github\.com\/zampierilucas\/kindle-hid-passthrough\/issues\/\d+$/.test(data.url))
+                ? data.url : null;
+            if (validIssueUrl) {
+                setText(urlEl, validIssueUrl);
+                var qrRendered = false;
                 if (typeof KindleQR !== "undefined") {
                     var qrSize = (window.innerWidth && window.innerWidth <= 700) ? 200 : 320;
-                    KindleQR.render(qrBox, data.url, qrSize);
+                    qrRendered = KindleQR.render(qrBox, validIssueUrl, qrSize);
                 }
+                qrWrap.style.display = qrRendered ? "block" : "none";
             }
             if (data.saved_path) {
                 setText(savedEl, "Copy also saved to Kindle USB storage: " + data.saved_path.replace(/^\/mnt\/us\//, ""));

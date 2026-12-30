@@ -186,14 +186,22 @@ def collect_diagnostics(redact_serial=True):
     _kv("btfd BTstate", _sh(['lipc-get-prop', 'com.lab126.btfd', 'BTstate']))
 
     _hdr("Kernel BT log (dmesg tail)")
-    _out(_sh(['sh', '-c', 'dmesg | grep -iE "bluetooth|hci|btmxc|ttymxc2|bcm|wmt|stpbt|conninfra|mtk" | tail -25 || true'])
+    # Exclude WiFi combo-chip lines so SSIDs/BSSIDs/DHCP info are not leaked.
+    _out(_sh(['sh', '-c',
+              'dmesg | grep -iE "bluetooth|hci|btmxc|ttymxc2|bcm|wmt|stpbt|conninfra|mtk" '
+              '| grep -ivE "wlan|wifi|bcmdhd|cfg80211|nl80211|ssid|bssid|dhcp" '
+              '| tail -25 || true'])
          or "<none>")
 
     _hdr("Daemon log tail")
-    logf = '/var/log/hid_passthrough.log'
+    logf = config.log_file or '/var/log/hid_passthrough.log'
     _out(_sh(['tail', '-30', logf]) if os.path.exists(logf) else "<no log file>")
 
-    return '\n'.join(lines)
+    out = '\n'.join(lines)
+    if redact_serial:
+        from report import scrub_text
+        out = scrub_text(out)
+    return out
 
 
 def run_diagnostics(redact_serial=True):
