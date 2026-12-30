@@ -71,7 +71,7 @@
 
     <!-- Footer -->
     <div id="footer" class="footer">
-        <span id="footerVersion">BT Manager</span> &middot; <span id="footerDebug" class="footer-link">Debug</span>
+        <span id="footerVersion">BT Manager</span><span id="footerUpdate" class="update-badge" style="display:none;"></span> &middot; <span id="footerDebug" class="footer-link">Debug</span> &middot; <span id="footerAbout" class="footer-link">About</span>
     </div>
 
     <!-- Device detail overlay -->
@@ -157,6 +157,50 @@
         </div>
         <div class="utility-section">
             <button id="btnClearCache" class="btn btn-danger">Clear HID Cache</button>
+        </div>
+    </div>
+
+    <!-- About overlay -->
+    <div id="aboutOverlay" class="about-overlay">
+        <div class="header">
+            <h1>About</h1>
+            <button id="btnAboutClose" class="btn-close">&times;</button>
+        </div>
+        <div class="about-body">
+            <div class="about-hero">
+                <div class="about-name">Kindle HID Passthrough</div>
+                <div class="about-desc">Userspace Bluetooth HID host for Kindle via UHID.</div>
+            </div>
+            <div class="about-meta">
+                <div class="detail-row">
+                    <span class="detail-label">Version</span>
+                    <span id="aboutVersion" class="detail-value detail-mono">--</span>
+                </div>
+                <div id="aboutUpdateBanner" class="about-update-banner" style="display:none;"></div>
+                <div class="detail-row">
+                    <span class="detail-label">Author</span>
+                    <span class="detail-value">Lucas Zampieri</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">License</span>
+                    <span class="detail-value">GPL-3.0</span>
+                </div>
+            </div>
+            <div class="section-label about-links-label">Scan with your phone</div>
+            <div class="about-qr-row">
+                <div class="about-qr-card about-qr-left">
+                    <div class="about-qr-title">GitHub</div>
+                    <div class="about-qr-sub">Source, docs &amp; issues</div>
+                    <img class="about-qr-img" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZoAAAGaAQMAAAAMyBcgAAAABlBMVEUAAAD///+l2Z/dAAAAAnRSTlP//8i138cAAAAJcEhZcwAACxIAAAsSAdLdfvwAAAIYSURBVHic7ZlRjsMwCESReoAcKVfPkXyASK4DAzjJaqXdTzN8tI3D69cIBiz9HyGECBEiRIgQIUIOCeLT+zG+7Gxv19F2jsfmCTuhIpA9tAsaWePxtIQB+Yspj1AB6BLKPt6pWEw3mnA4pCIjVBCCgkY5ufL1jFBpSLboMpKthlA5SL+isFg5ub2YHwmtDyE+HdXl+eEJhIpAGSajHk1Htv4OQstDLhQfUFRQ1mV6jqwfQmUgHE/5PWQEqB9P80FoYQjj6SQjdyA6pYRFfWiP0MJQnijuuy0Tj0IaO6EaEHacJp6YUWPrHSWGUBXINCJRU9JyxHZDzwhVgdBWBLOJ5+eOM/RFqBLUfUZF52nhQLTfvAYUQutCEIr4HALd9O7rcL8/3QnVgOynnWhH8XLy+5xLaGGoRZdJ69mQZTQcCKEakDoLLCxOcRuiyfNi42lHCa0K2cIC42mUGPekmFzyWoTQ+lCcYJkVuhHJivNyLITWhcJt2P7bInrLkcWGUCHIJ5KL3VwyOa1e0FtGhBaGpj0W/iNvz0XQjQjVgDIgo2mTEfsLtyaECkAuFa8uyIcXcZE9Ww2hhSGTR0NbuXUZiMf+iFAZaBpPFRfvLe5Tf5pzCVWArJLcr9DF911PO0qoAGSVJI1Gw416n4JQASgSsAQ/w5X40PK+Qie0MIRw13nkrjubzmvOJbQu9McgRIgQIUKECBEa8QXdg5RF/0jg3wAAAABJRU5ErkJggg==" alt="GitHub QR code" />
+                    <div class="about-qr-url">github.com/zampierilucas/<br/>kindle-hid-passthrough</div>
+                </div>
+                <div class="about-qr-card about-qr-right">
+                    <div class="about-qr-title">Ko-fi</div>
+                    <div class="about-qr-sub">Support the project</div>
+                    <img class="about-qr-img" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUoAAAFKAQMAAABB54RGAAAABlBMVEUAAAD///+l2Z/dAAAAAnRSTlP//8i138cAAAAJcEhZcwAACxIAAAsSAdLdfvwAAAFWSURBVGiB7dlLDoMwDARQSxyAI+XqHIkDIKXBnnwoVGWXWYw3NPDSjRXjBMuvw0RFRUVFRTmoIZZsKR/l3n7+2uvtJEpFY7CD+rDQJY9PRWnomcQU6SxgK6OYiWSLUtKIbT0wU5SZ+rOSWKRYlJL6pa5ApPhPfRWdRRE1neld7yI6hQ7hK3AAPURJaDSNEWtt9m1t1VSUj/quzHuR8HX6Q2JFp9LWfKAhsTbz9jYUnU1tRWKHnKacL+VTlISWKuk7Z/uuoXUoSkTRKg7bZ6Qz1mIWpaJoQwxV0uI993PFik6lvRcZWpNzGW4Pxx6i0ymS6B7Z9ZzWQipKQ3vE+VRrGkUJqSGWtiAxqb7nRJloDPpxfU/skHNRFnr5uHI7+xUlpaiSR6zK3LbUooS0b6l/Nvui06lf+ofLGJrhP0SpKKIVTb9XEvt0ACw6mb4KUVFRUVHR6fQDdAObI40agjoAAAAASUVORK5CYII=" alt="Ko-fi QR code" />
+                    <div class="about-qr-url">ko-fi.com/lzampier</div>
+                </div>
+            </div>
         </div>
     </div>
 
