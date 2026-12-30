@@ -84,8 +84,14 @@ start_helper() {
     if [ -f "$BINARY" ]; then
         log_msg "Starting daemon"
         "$BINARY" --daemon >/dev/null 2>&1 &
+        DAEMON_PID=$!
         sleep 1
-        log_msg "Daemon started"
+        if ! kill -0 "$DAEMON_PID" 2>/dev/null; then
+            log_msg "Daemon exited immediately; saving local report to /mnt/us/hid-report.txt"
+            "$BINARY" --save-report >/dev/null 2>&1 || true
+        else
+            log_msg "Daemon started"
+        fi
     else
         log_msg "WARNING: binary not found at $BINARY"
     fi

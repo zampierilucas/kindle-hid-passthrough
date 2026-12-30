@@ -14,21 +14,6 @@ from config import config, get_version
 from kindle_detect import (detect_codename, detect_kindle, read_serial,
                            _decode_device_code)
 
-_lines = []
-
-
-def _out(line=''):
-    _lines.append(line)
-
-
-def _hdr(title):
-    _out()
-    _out(f"===== {title} =====")
-
-
-def _kv(key, val):
-    _out(f"{key:<22}: {val}")
-
 
 def _sh(cmd, timeout=8):
     """Run a shell command, return combined output or an error marker."""
@@ -36,7 +21,7 @@ def _sh(cmd, timeout=8):
         r = subprocess.run(cmd, capture_output=True, text=True,
                            timeout=timeout)
         return (r.stdout + r.stderr).strip()
-    except (FileNotFoundError, subprocess.TimeoutExpired) as e:
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as e:
         return f"<{type(e).__name__}>"
 
 
@@ -46,6 +31,30 @@ def _read(path):
             return f.read().strip()
     except OSError as e:
         return f"<{e.__class__.__name__}: {e.errno}>"
+
+
+def mask_serial(serial):
+    """Keep the 6-char hardware prefix used for model decoding, mask the rest."""
+    if not serial:
+        return "<unreadable>"
+    serial = str(serial).strip()
+    if len(serial) <= 6:
+        return serial
+    return serial[:6] + ("*" * (len(serial) - 6))
+
+
+def get_system_meta():
+    """Return lightweight model/firmware/version metadata for report headers."""
+    kindle = detect_kindle()
+    version_line = ""
+    if os.path.exists('/etc/version.txt'):
+        lines = _read('/etc/version.txt').splitlines()
+        version_line = lines[0] if lines else ""
+    return {
+        "model": kindle.model_name if kindle else "Unrecognized Kindle",
+        "firmware": version_line or "Unknown",
+        "version": get_version(),
+    }
 
 
 _BAUD_CODES = {}
@@ -97,14 +106,28 @@ def _proc_line(name):
     return ', '.join(ages)
 
 
-def run_diagnostics():
+def collect_diagnostics(redact_serial=True):
+    """Build and return the diagnostics dump as a string."""
+    lines = []
+
+    def _out(line=''):
+        lines.append(line)
+
+    def _hdr(title):
+        _out()
+        _out(f"===== {title} =====")
+
+    def _kv(key, val):
+        _out(f"{key:<22}: {val}")
+
     _out(f"Kindle HID Passthrough diagnostics  v{get_version()}")
 
     _hdr("Model")
     serial = read_serial()
     code = _decode_device_code(serial) if serial else None
     kindle = detect_kindle()
-    _kv("serial (usid)", serial or "<unreadable>")
+    shown_serial = mask_serial(serial) if redact_serial else (serial or "<unreadable>")
+    _kv("serial (usid)", shown_serial)
     _kv("device code", f"0x{code:X}" if code is not None else "<none>")
     _kv("model", kindle.model_name if kindle else "<unrecognized>")
     _kv("codename", detect_codename() or "<none>")
@@ -118,7 +141,8 @@ def run_diagnostics():
     _kv("kernel", os.uname().release)
     _kv("version.txt", _read('/etc/version.txt').splitlines()[0]
         if os.path.exists('/etc/version.txt') else "<none>")
-    _kv("uptime", _read('/proc/uptime').split()[0] + "s")
+    uptime_raw = _read('/proc/uptime')
+    _kv("uptime", (uptime_raw.split()[0] + "s") if uptime_raw and not uptime_raw.startswith('<') else uptime_raw)
 
     _hdr("Transport / config")
     _kv("config transport", config.transport or "<none>")
@@ -162,11 +186,23 @@ def run_diagnostics():
     _kv("btfd BTstate", _sh(['lipc-get-prop', 'com.lab126.btfd', 'BTstate']))
 
     _hdr("Kernel BT log (dmesg tail)")
-    _out(_sh(['sh', '-c', 'dmesg | grep -iE "bluetooth|hci|btmxc|ttymxc2|bcm|wmt|stpbt|conninfra|mtk" | tail -25 || true'])
+    # Exclude WiFi combo-chip lines so SSIDs/BSSIDs/DHCP info are not leaked.
+    _out(_sh(['sh', '-c',
+              'dmesg | grep -iE "bluetooth|hci|btmxc|ttymxc2|bcm|wmt|stpbt|conninfra|mtk" '
+              '| grep -ivE "wlan|wifi|bcmdhd|cfg80211|nl80211|ssid|bssid|dhcp" '
+              '| tail -25 || true'])
          or "<none>")
 
     _hdr("Daemon log tail")
-    logf = '/var/log/hid_passthrough.log'
+    logf = config.log_file or '/var/log/hid_passthrough.log'
     _out(_sh(['tail', '-30', logf]) if os.path.exists(logf) else "<no log file>")
 
-    print('\n'.join(_lines))
+    out = '\n'.join(lines)
+    if redact_serial:
+        from report import scrub_text
+        out = scrub_text(out)
+    return out
+
+
+def run_diagnostics(redact_serial=True):
+    print(collect_diagnostics(redact_serial=redact_serial))
