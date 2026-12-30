@@ -268,7 +268,10 @@ var BTManager = (function() {
             getEl("hidWarning").style.display = hidMissing ? "block" : "none";
 
             if (data.version) {
-                getEl("footerVersion").innerHTML = "v" + escapeHtml(data.version);
+                var verText = "v" + escapeHtml(data.version);
+                getEl("footerVersion").innerHTML = verText;
+                var aboutVer = getEl("aboutVersion");
+                if (aboutVer) aboutVer.innerHTML = verText;
             }
 
             setAutostartUI(!!data.autostart);
@@ -841,6 +844,53 @@ var BTManager = (function() {
         });
     }
 
+    // ---- About & Update Check ----
+
+    var updateCheckedOk = false;
+    var updateCheckInFlight = false;
+
+    function renderUpdateNotice(data) {
+        var badge = getEl("footerUpdate");
+        var banner = getEl("aboutUpdateBanner");
+        if (data && data.ok && data.update_available && data.latest) {
+            var tag = "v" + data.latest;
+            if (badge) {
+                setText(badge, "Update " + tag);
+                badge.style.display = "inline-block";
+            }
+            if (banner) {
+                setText(banner, "Update available: " + tag + " \u2014 scan GitHub QR below");
+                banner.style.display = "block";
+            }
+        } else {
+            if (badge) badge.style.display = "none";
+            if (banner) banner.style.display = "none";
+        }
+    }
+
+    function checkForUpdate() {
+        if (updateCheckInFlight) return;
+        updateCheckInFlight = true;
+        request("/update-check", function(data, err) {
+            updateCheckInFlight = false;
+            if (err || !data) return;
+            if (data.ok) {
+                updateCheckedOk = true;
+                renderUpdateNotice(data);
+            }
+        });
+    }
+
+    function showAbout() {
+        window.scrollTo(0, 0);
+        getEl("aboutOverlay").className = "about-overlay visible";
+        if (!updateCheckedOk) checkForUpdate();
+    }
+
+    function hideAbout() {
+        getEl("aboutOverlay").className = "about-overlay";
+    }
+
     // ---- Confirm Dialog ----
 
     function showConfirm(message, action) {
@@ -905,6 +955,9 @@ var BTManager = (function() {
                 "Button Mapper.");
         });
         bindBtn("footerDebug", showLogs);
+        bindBtn("footerAbout", showAbout);
+        bindBtn("footerUpdate", showAbout);
+        bindBtn("btnAboutClose", hideAbout);
         bindBtn("btnDetailClose", hideDeviceDetail);
         bindBtn("btnDetailAction", detailAction);
         bindBtn("btnDetailRemove", detailRemove);
@@ -1005,6 +1058,7 @@ var BTManager = (function() {
         bindEvents();
         updateStatus();
         pollTimer = setInterval(updateStatus, POLL_INTERVAL);
+        setTimeout(checkForUpdate, 1500);
 
         document.addEventListener("touchmove", function(e) {
             e.preventDefault();

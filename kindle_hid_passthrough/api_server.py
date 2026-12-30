@@ -114,6 +114,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._handle_discoverable(param('duration'))
             case '/logs':
                 self._handle_logs(param('lines'))
+            case '/update-check':
+                self._handle_update_check(param('force'))
             case _:
                 self._send_json({"ok": False, "error": "Not found"})
 
@@ -318,4 +320,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "lines": short})
         except OSError as e:
             self._send_json({"ok": False, "error": str(e)})
+
+    def _handle_update_check(self, force_str):
+        from update_check import check_for_update
+        force = force_str in ('1', 'true', 'yes')
+        self._send_json(check_for_update(force=force))
 

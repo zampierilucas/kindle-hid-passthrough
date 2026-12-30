@@ -463,6 +463,7 @@ html {
 .footer-link {
     text-decoration: underline;
     cursor: pointer;
+    padding: 4px 6px;
 }
 
 /* ---- Empty state ---- */
@@ -694,6 +695,134 @@ html {
     border-top: 2px solid #000;
 }
 
+/* ---- About overlay ---- */
+
+.about-overlay {
+    display: none;
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: #fff;
+    z-index: 85;
+    padding: 8px 20px 20px 20px;
+    overflow-y: auto;
+}
+
+.about-overlay.visible {
+    display: block;
+}
+
+.about-body {
+    padding: 16px 0 12px 0;
+}
+
+.about-hero {
+    text-align: center;
+    padding: 8px 0 20px 0;
+    border-bottom: 2px solid #000;
+}
+
+.about-name {
+    font-size: 46px;
+    font-weight: bold;
+    line-height: 1.25;
+}
+
+.about-desc {
+    font-size: 32px;
+    color: #333;
+    padding-top: 8px;
+}
+
+.about-meta {
+    margin-bottom: 14px;
+}
+
+.update-badge {
+    display: inline-block;
+    margin-left: 10px;
+    padding: 2px 10px;
+    background: #000;
+    color: #fff;
+    font-size: 24px;
+    font-weight: bold;
+    -webkit-border-radius: 4px;
+    border-radius: 4px;
+    cursor: pointer;
+    vertical-align: middle;
+}
+
+.about-update-banner {
+    margin: 10px 0 6px 0;
+    padding: 12px 16px;
+    background: #000;
+    color: #fff;
+    font-size: 28px;
+    font-weight: bold;
+    text-align: center;
+    -webkit-border-radius: 6px;
+    border-radius: 6px;
+}
+
+.about-links-label {
+    padding-top: 18px;
+    padding-bottom: 12px;
+}
+
+.about-qr-row {
+    overflow: hidden;
+}
+
+.about-qr-card {
+    width: 48%;
+    border: 3px solid #000;
+    -webkit-border-radius: 6px;
+    border-radius: 6px;
+    background: #fff;
+    padding: 20px 16px 18px 16px;
+    text-align: center;
+}
+
+.about-qr-left {
+    float: left;
+}
+
+.about-qr-right {
+    float: right;
+}
+
+.about-qr-title {
+    font-size: 38px;
+    font-weight: bold;
+    line-height: 1.2;
+}
+
+.about-qr-sub {
+    font-size: 26px;
+    color: #333;
+    padding: 4px 0 12px 0;
+}
+
+.about-qr-img {
+    display: block;
+    width: 340px;
+    max-width: 100%;
+    height: auto;
+    margin: 0 auto 12px auto;
+}
+
+.about-qr-url {
+    font-family: monospace;
+    font-size: 22px;
+    line-height: 1.3;
+    word-wrap: break-word;
+    word-break: break-all;
+    color: #000;
+    min-height: 58px;
+}
+
 /* Scale down for small screens (Basic 3, 600px); base sizes target the PW. */
 @media screen and (max-width: 700px) {
     body { font-size: 22px; padding: 4px 12px 6px 12px; }
@@ -732,4 +861,19 @@ html {
     .log-content { font-size: 12px; }
     .log-viewer, .pair-log-viewer { height: 500px; }
     .keyboard-test { font-size: 18px; min-height: 34px; }
+    .about-overlay { padding: 4px 12px 12px 12px; }
+    .about-body { padding: 10px 0 8px 0; }
+    .about-hero { padding: 4px 0 12px 0; }
+    .about-name { font-size: 25px; }
+    .about-desc { font-size: 17px; padding-top: 4px; }
+    .about-meta { margin-bottom: 8px; }
+    .about-meta .detail-row { padding: 8px 0; }
+    .about-links-label { padding-top: 10px; padding-bottom: 8px; }
+    .about-qr-card { padding: 10px 8px 10px 8px; border-width: 2px; }
+    .about-qr-title { font-size: 21px; }
+    .about-qr-sub { font-size: 14px; padding: 2px 0 6px 0; }
+    .about-qr-img { width: 190px; margin: 0 auto 6px auto; }
+    .about-qr-url { font-size: 12px; min-height: 32px; }
+    .update-badge { margin-left: 6px; padding: 1px 6px; font-size: 13px; }
+    .about-update-banner { margin: 6px 0 4px 0; padding: 7px 10px; font-size: 15px; }
 }
