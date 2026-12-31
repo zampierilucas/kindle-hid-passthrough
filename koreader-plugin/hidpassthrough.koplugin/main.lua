@@ -126,6 +126,7 @@ end
 
 -- Declared above _attachInput, which fills it.
 local input_fds = {}
+local releaseNode
 
 -- KOReader drops EV_KEY events whose code isn't in event_map. Fill the gaps
 -- additively; re-applied on connect/disconnect since externalkeyboard swaps
@@ -337,9 +338,32 @@ end
 function HIDPassthrough:onEvdevInputInsert(path)
     logger.info("HIDPassthrough: input added", path, describeInput(path))
     UIManager:scheduleIn(1, function()
-        self:_attachInput(path, true)
+        if self:_mapperHolds(path) then
+            releaseNode(path)
+        else
+            self:_attachInput(path, true)
+        end
         self:_updateFooter()
     end)
+end
+
+function HIDPassthrough:_mapperHolds(path)
+    local mapper = self:_mapper()
+    local f = io.open("/sys/class/input/" .. path:match("[^/]+$") .. "/device/uniq", "r")
+    local uniq = f and f:read("*l")
+    if f then f:close() end
+    if not uniq or uniq == "" then return false end
+    f = io.open(mapper.CONFIG, "r")
+    local text = f and f:read("*a")
+    if f then f:close() end
+    if not text then return false end
+    for dummy, dev in ipairs(mapper.deviceBlocks(text)) do -- luacheck: ignore dummy
+        if dev.uniq and mapper.bareAddr(dev.uniq) == mapper.bareAddr(uniq)
+            and mapper.sectionValue(text, "device." .. dev.id, "grab") == "true" then
+            return true
+        end
+    end
+    return false
 end
 
 function HIDPassthrough:onEvdevInputRemove(path)
@@ -451,6 +475,9 @@ local MAPPER_MODES = {
     },
 }
 
+local MODE_KOREADER_ONLY = MAPPER_MODES[2]
+local MODE_KEYS_STILL_TYPE = MAPPER_MODES[3]
+
 function HIDPassthrough:_mapperMode(dev)
     local text = self:_mapper().getConfig() or ""
     local section = "device." .. dev.id
@@ -467,7 +494,7 @@ end
 -- Only one process can hold an evdev grab, and KOReader takes one on every
 -- node it opens. So the mapper cannot claim a keyboard while KOReader has it,
 -- and the mode the user picked has to be matched by actually letting go.
-local function releaseNode(path)
+function releaseNode(path)
     input_fds[path] = nil
     local ok, err = pcall(Device.input.close, Device.input, path)
     if ok then
@@ -664,8 +691,14 @@ function HIDPassthrough:mapperCapture(dev, touchmenu_instance, device_depth)
     -- back rather than pushing onto whatever the user browsed to meanwhile.
     local menu_at_start = touchmenu_instance and touchmenu_instance.item_table
     UIManager:scheduleIn(0.1, function()
+        -- KOReader's grab hides every press from the helper.
+        local held = Device.input.opened_devices[node] ~= nil
+        if held then releaseNode(node) end
         local cap, err = mapper.capture(node, 8000)
         UIManager:close(msg)
+        if held and self:_mapperMode(dev).grab ~= "true" and not self:_reclaimInput(node) then
+            logger.warn("HIDPassthrough: could not reopen", node, "after capture")
+        end
         if not cap then
             UIManager:show(InfoMessage:new{
                 text = T(_("Nothing captured: %1"), tostring(err or "timeout")),
@@ -676,7 +709,8 @@ function HIDPassthrough:mapperCapture(dev, touchmenu_instance, device_depth)
         local section, key, label = mapper.captureTarget(dev.id, cap)
         if not section then
             UIManager:show(InfoMessage:new{
-                text = _("That input isn't mappable here."),
+                text = cap.kind == "stick" and _("Sticks can't be mapped from KOReader.")
+                    or _("That input isn't mappable here."),
                 timeout = 3,
             })
             return
@@ -860,6 +894,21 @@ function HIDPassthrough:mapperAssign(dev, section, key, label, action, device_de
         return
     end
 
+    -- A mapping never fires while KOReader holds the node.
+    local text, timeout = T(_("Mapped %1 to %2."), label, action.title), 2
+    local mode = self:_mapperMode(dev)
+    if mode == MODE_KOREADER_ONLY then
+        text = text .. "\n" .. _("It won't fire while this device is set to KOReader only.")
+        timeout = 5
+    elseif mode == MAPPER_MODES[1] then
+        local node = mapper.findNode(dev.uniq or "")
+        if node and Device.input.opened_devices[node]
+                and self:_applyMapperMode(dev, MODE_KEYS_STILL_TYPE) then
+            text = text .. "\n" .. _("Button Mapper now handles this device.")
+            timeout = 5
+        end
+    end
+
     if touchmenu then
         -- Unwind to the device list, then rebuild it so the new mapping shows
         -- and the next button is one tap away.
@@ -870,8 +919,8 @@ function HIDPassthrough:mapperAssign(dev, section, key, label, action, device_de
         touchmenu:updateItems(1)
     end
     UIManager:show(InfoMessage:new{
-        text = T(_("Mapped %1 to %2."), label, action.title),
-        timeout = 2,
+        text = text,
+        timeout = timeout,
     })
 end
 
