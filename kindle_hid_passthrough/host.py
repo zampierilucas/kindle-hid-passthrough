@@ -3,11 +3,13 @@
 
 import asyncio
 import time
+import weakref
 from dataclasses import dataclass
 from typing import List, Optional
 
 from bumble.core import InvalidStateError
 from bumble.hci import (
+    HCI_CONNECTION_FAILED_TO_BE_ESTABLISHED_ERROR,
     HCI_CONNECTION_TIMEOUT_ERROR,
     HCI_LE_SET_PRIVACY_MODE_COMMAND,
     HCI_SUCCESS,
@@ -194,6 +196,8 @@ class HIDHost(ClassicMixin, BLEMixin):
 
         self._connection_tasks: set = set()
         self._ble_param_updates: dict = {}
+        self._ble_param_requested = weakref.WeakSet()
+        self._ble_wake = asyncio.Event()
 
         self.classic_devices: List[DeviceConfig] = []
         self.ble_devices: List[DeviceConfig] = []
@@ -612,11 +616,16 @@ class HIDHost(ClassicMixin, BLEMixin):
             self._sessions_changed.set()
 
     def _update_read_batching(self):
-        """Batch HCI reads while any device is streaming reports, read per packet otherwise."""
+        """Batch HCI reads while devices only stream reports, read per packet otherwise.
+
+        Setup is one request and reply at a time, so batching would slow each step.
+        """
         reads = getattr(self.transport, 'reads', None)
         if reads is None:
             return
-        if any(s.uhid_device for s in self.sessions.values()):
+        sessions = self.sessions.values()
+        settled = all(s.setup_task is None or s.setup_task.done() for s in sessions)
+        if settled and any(s.uhid_device for s in sessions):
             reads.start()
         else:
             reads.stop()
@@ -669,6 +678,13 @@ class HIDHost(ClassicMixin, BLEMixin):
 
         self._track_task(asyncio.create_task(self._teardown_session(session)))
 
+    def _start_session_setup(self, session: DeviceSession, setup):
+        session.setup_task = self._track_task(
+            asyncio.create_task(self._run_session_setup(session, setup)))
+        session.setup_task.add_done_callback(lambda _: self._update_read_batching())
+        # Not inline: stopping drains the transport, and Classic gets here from its parser.
+        asyncio.get_running_loop().call_soon(self._update_read_batching)
+
     async def _run_session_setup(self, session: DeviceSession, setup):
         """Drive a session's HID setup, tearing it down on failure."""
         try:
@@ -700,7 +716,8 @@ class HIDHost(ClassicMixin, BLEMixin):
         if session.closed:
             await session.teardown_done.wait()
             return
-        was_pointer = session.is_pointer and session.uhid_device is not None
+        was_up = session.uhid_device is not None
+        was_pointer = session.is_pointer and was_up
         self._closing_connections.add(session.connection)
         try:
             await session.cleanup()
@@ -718,6 +735,11 @@ class HIDHost(ClassicMixin, BLEMixin):
 
         self._parse_devices()
         await self._load_keystore_addresses()
+        # Cleanup disconnects the old handle, which a new link could reuse, so
+        # wake only now. Failed setups keep the polling delay, unless the radio
+        # just missed the first packets.
+        if was_up or session.drop_reason == HCI_CONNECTION_FAILED_TO_BE_ESTABLISHED_ERROR:
+            self._ble_wake.set()
 
     async def end_session(self, address: str = None):
         """Disconnect one session by address, or all when address is None."""

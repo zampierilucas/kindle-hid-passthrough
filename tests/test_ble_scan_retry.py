@@ -72,6 +72,7 @@ def test_refused_create_connection_raises_for_a_transport_reset(monkeypatch):
     host.device = RefusingDevice()
     host._radio_lock = asyncio.Lock()
     host.ble_devices = []
+    host._ble_wake = asyncio.Event()
     host._ble_missing_addresses = lambda: ['AA:BB:CC:DD:EE:FF']
 
     async def seed(missing):
