@@ -169,9 +169,9 @@ def _close_inherited_sockets():
             pass
 
 
-def _clear_boot_attempts():
+def _clear_boot_counter(name):
     try:
-        os.unlink(os.path.join(config.base_path, 'boot_attempts'))
+        os.unlink(os.path.join(config.base_path, name))
     except OSError:
         pass
 
@@ -202,9 +202,10 @@ def main():
     args = parser.parse_args()
 
     if args.daemon:
-        timer = threading.Timer(120, _clear_boot_attempts)
-        timer.daemon = True
-        timer.start()
+        for delay, name in ((120, 'boot_attempts'), (300, 'boot_count')):
+            timer = threading.Timer(delay, _clear_boot_counter, (name,))
+            timer.daemon = True
+            timer.start()
 
     if args.diagnostics:
         from diagnostics import run_diagnostics

@@ -20,6 +20,18 @@ pre-start script
         stop
         exit 0
     fi
+    boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)
+    set -- $(cat "$base/boot_count" 2>/dev/null || true)
+    b=${1:-0}
+    case "$b" in *[!0-9]*) b=0 ;; esac
+    if [ -z "$boot" ] || [ "$boot" != "${2:-}" ]; then
+        if [ "$b" -ge 3 ]; then
+            echo "$(date) autostart disabled after $b boots without a stable run" >> "$base/boot.log"
+            stop
+            exit 0
+        fi
+        echo "$((b + 1)) $boot" > "$base/boot_count"
+    fi
     echo $((n + 1)) > "$base/boot_attempts"
     echo "$(date) start attempt $((n + 1))" >> "$base/boot.log"
 end script

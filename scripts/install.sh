@@ -290,7 +290,7 @@ installKUAL()
 installUpstart()
 {
   echo " -> Installing upstart service"
-  rm -f "$INSTALL_DIR/boot_attempts"
+  rm -f "$INSTALL_DIR/boot_attempts" "$INSTALL_DIR/boot_count"
   /usr/sbin/mntroot rw
   cp "$SRC_DIR/assets/hid-passthrough.upstart" /etc/upstart/hid-passthrough.conf
   rootRo
