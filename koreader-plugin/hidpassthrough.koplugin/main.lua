@@ -664,8 +664,14 @@ function HIDPassthrough:mapperCapture(dev, touchmenu_instance, device_depth)
     -- back rather than pushing onto whatever the user browsed to meanwhile.
     local menu_at_start = touchmenu_instance and touchmenu_instance.item_table
     UIManager:scheduleIn(0.1, function()
+        -- KOReader's grab hides every press from the helper.
+        local held = Device.input.opened_devices[node] ~= nil
+        if held then releaseNode(node) end
         local cap, err = mapper.capture(node, 8000)
         UIManager:close(msg)
+        if held and self:_mapperMode(dev).grab ~= "true" and not self:_reclaimInput(node) then
+            logger.warn("HIDPassthrough: could not reopen", node, "after capture")
+        end
         if not cap then
             UIManager:show(InfoMessage:new{
                 text = T(_("Nothing captured: %1"), tostring(err or "timeout")),
@@ -676,7 +682,8 @@ function HIDPassthrough:mapperCapture(dev, touchmenu_instance, device_depth)
         local section, key, label = mapper.captureTarget(dev.id, cap)
         if not section then
             UIManager:show(InfoMessage:new{
-                text = _("That input isn't mappable here."),
+                text = cap.kind == "stick" and _("Sticks can't be mapped from KOReader.")
+                    or _("That input isn't mappable here."),
                 timeout = 3,
             })
             return
