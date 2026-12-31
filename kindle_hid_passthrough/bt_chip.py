@@ -101,6 +101,10 @@ class BtChip:
     def on_hci_reset_timeout(self):
         """Run after HCI Reset times out, before the connect attempt is retried."""
 
+    def transport_stolen(self) -> bool:
+        """True when the stock BT stack has taken the transport back from us."""
+        return False
+
     def power_off(self):
         """Turn the radio off (BT-off toggle)."""
 

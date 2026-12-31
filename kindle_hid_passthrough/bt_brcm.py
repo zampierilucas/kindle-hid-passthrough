@@ -9,6 +9,7 @@ SIGKILL it and take the running UART (warm handoff).
 import os
 import signal
 import subprocess
+import termios
 import threading
 import time
 
@@ -21,6 +22,8 @@ BT_SLEEP_PROTO_PATH = '/proc/bluetooth/sleep/proto'
 BT_ENABLE_PATH = '/proc/bluetooth/btenable'
 BT_SLEEP_DIR = '/proc/bluetooth/sleep'
 BTENABLE_LIPC = ['lipc-set-prop', 'com.lab126.btfd', 'BTenable', '1:1']
+BTDISABLE_LIPC = ['lipc-set-prop', 'com.lab126.btfd', 'BTenable', '0:1']
+BT_OFF_TIMEOUT = 5.0        # seconds to wait for btfd to stop btd
 BSA_WARMUP_TIMEOUT = 12.0   # seconds to wait for bsa_server after BTenable
 BSA_FIRMWARE_SETTLE = 2.0   # let bsa finish the .hcd download before we take over
 BSA_WARMUP_RETRIES = 3      # btd-recovery attempts before giving up on warm-up
@@ -75,15 +78,28 @@ def _thaw_btd():
             pass
 
 
-def _recover_btd():
-    """Unfreeze and restart btd so it can respawn bsa_server.
+def _stock_bt_off():
+    """Have btfd stop btd and power the chip off. Returns False if it didn't.
 
-    A btd left frozen by a prior handoff makes `initctl restart` hang, so
-    SIGCONT it first.
+    btfd owns btd. Restarting btd behind its back makes it reset the whole
+    stack, which kills the bsa_server the next BTenable brings up (#349).
     """
     _thaw_btd()
-    run(['initctl', 'restart', 'btd'])
-    time.sleep(2.0)
+    run(BTDISABLE_LIPC)
+    deadline = time.monotonic() + BT_OFF_TIMEOUT
+    while _pgrep_x('btd'):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.2)
+    return True
+
+
+def _recover_btd():
+    """Cycle the stock stack so it can respawn bsa_server."""
+    if not _stock_bt_off():
+        log.warning("btfd did not stop btd; restarting it")
+        run(['initctl', 'restart', 'btd'])
+        time.sleep(2.0)
     run(BTENABLE_LIPC)
 
 
@@ -122,7 +138,12 @@ def _warm_up_chip():
 
 
 def _handoff_from_bsa(device_path):
-    """Freeze btd, SIGKILL bsa, free the UART. The chip stays warm."""
+    """Freeze btd, SIGKILL bsa, free the UART. The chip stays warm.
+
+    Returns False if bsa_server was already gone: it died during warm-up, so
+    the chip never finished coming up.
+    """
+    killed = False
     for pid in _pgrep_x('btd'):
         try:
             os.kill(pid, signal.SIGSTOP)
@@ -133,6 +154,7 @@ def _handoff_from_bsa(device_path):
     for pid in _pgrep_x('bsa_server'):
         try:
             os.kill(pid, signal.SIGKILL)
+            killed = True
             log.info(f"Killed bsa_server ({pid}); taking the UART")
         except OSError as e:
             log.warning(f"Could not kill bsa_server {pid}: {e}")
@@ -140,6 +162,7 @@ def _handoff_from_bsa(device_path):
     time.sleep(0.5)
     free_device(device_path)
     time.sleep(0.3)
+    return killed
 
 
 class BrcmChip(BtChip):
@@ -165,10 +188,16 @@ class BrcmChip(BtChip):
             if not _warm_up_chip():
                 log.error("Could not warm the BCM chip via bsa_server")
                 return False
-            _handoff_from_bsa(device_path)
+            if not _handoff_from_bsa(device_path):
+                log.error("bsa_server died before the handoff; chip is not warm")
+                self.power_off()
+                return False
             self._warm = True
             log.info(f"{device_path} ready (warm handoff complete; wake deferred to open)")
             return True
+
+    def transport_stolen(self):
+        return self._warm and bool(_pgrep_x('bsa_server'))
 
     def _sleep_state(self):
         """Snapshot the bluesleep proc files for diagnostics."""
@@ -212,8 +241,13 @@ class BrcmChip(BtChip):
         first HCI command goes out, so bumble's reset times out. Retrying at the
         bumble layer corrupts its command pipeline, so we do the wake handshake
         here on our own fd and only hand a proven-awake chip to bumble.
+
+        Raises RuntimeError if the chip is not up, leaving it powered off so
+        the next ensure_powered() warms it again.
         """
         import serial
+        if not self._warm:
+            raise RuntimeError("Bluetooth chip did not power up")
         self._assert_wake()
         time.sleep(POST_WAKE_SETTLE)
         for attempt in range(1, WAKE_VERIFY_ATTEMPTS + 1):
@@ -251,6 +285,12 @@ class BrcmChip(BtChip):
                     else:
                         time.sleep(0.02)
             finally:
+                # With CTS down the reset is still queued, and close() would
+                # wait 30s for it to drain.
+                try:
+                    s.reset_output_buffer()
+                except (OSError, termios.error):
+                    pass
                 try:
                     s.close()
                 except OSError:
@@ -265,7 +305,9 @@ class BrcmChip(BtChip):
             self._wake_pulse()
             time.sleep(0.2)
         log.error("BCM chip never answered a raw HCI Reset after wake; "
-                  "transport reset will likely time out")
+                  "powering off for a clean re-warm")
+        self.power_off()
+        raise RuntimeError("Bluetooth chip is not responding")
 
     def on_transport_open(self):
         self._assert_wake()
@@ -284,11 +326,13 @@ class BrcmChip(BtChip):
         with self._power_lock:
             self._warm = False
             self._latency.release()
-            # Hand btd back before anything else. Frozen it can neither
-            # respawn bsa_server nor answer BTenable, so a chip powered off
-            # while btd is stopped never warms again and only a reboot
-            # clears it. The restart below hangs on a frozen btd too.
-            _thaw_btd()
+            # btfd refuses while the system suspends, so keep a way to do it
+            # by hand. Either way btd is thawed first: frozen it never warms
+            # the chip again and only a reboot clears it.
+            if _stock_bt_off():
+                log.info("BCM chip powered off (via btfd)")
+                return
+            log.warning("btfd did not stop btd; powering off directly")
             try:
                 if open(BT_ENABLE_PATH).read().strip() == '0':
                     return
