@@ -49,6 +49,11 @@ local function request(method, path, body, timeout)
             ["content-length"] = tostring(#body),
         }
     end
+    if method == "POST" then
+        -- The helper answers 403 to any POST without this.
+        req.headers = req.headers or {}
+        req.headers["X-Kindle-App"] = "mappermanager"
+    end
     local ok, code = http.request(req)
     http.TIMEOUT = saved
     if not ok then return nil, tostring(code) end
