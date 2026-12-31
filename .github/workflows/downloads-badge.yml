@@ -25,7 +25,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           R: ${{ github.repository }}
-          KEEP: '5'
+          KEEP: '0'
         run: |
           set -euo pipefail
 

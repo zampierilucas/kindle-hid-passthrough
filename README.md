@@ -237,7 +237,7 @@ See [docs/troubleshooting.md](docs/troubleshooting.md) for manual commands, inst
 
 ## Development
 
-See [CLAUDE.md](CLAUDE.md) for development setup and commands.
+See [AGENTS.md](AGENTS.md) for development setup and commands.
 
 ## References
 

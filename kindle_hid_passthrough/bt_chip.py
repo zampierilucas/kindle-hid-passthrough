@@ -85,6 +85,10 @@ class BtChip:
         """Bring the BT device to a state where the transport can open."""
         return True
 
+    def reclaim(self) -> bool:
+        """Take the BT node back after an open hit EBUSY. True if it is free."""
+        return False
+
     def pre_open(self):
         """Run before the HCI transport opens, to wake/verify the chip."""
 
@@ -96,6 +100,10 @@ class BtChip:
 
     def on_hci_reset_timeout(self):
         """Run after HCI Reset times out, before the connect attempt is retried."""
+
+    def transport_stolen(self) -> bool:
+        """True when the stock BT stack has taken the transport back from us."""
+        return False
 
     def power_off(self):
         """Turn the radio off (BT-off toggle)."""
