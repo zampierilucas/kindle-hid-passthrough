@@ -475,6 +475,9 @@ local MAPPER_MODES = {
     },
 }
 
+local MODE_KOREADER_ONLY = MAPPER_MODES[2]
+local MODE_KEYS_STILL_TYPE = MAPPER_MODES[3]
+
 function HIDPassthrough:_mapperMode(dev)
     local text = self:_mapper().getConfig() or ""
     local section = "device." .. dev.id
@@ -891,6 +894,21 @@ function HIDPassthrough:mapperAssign(dev, section, key, label, action, device_de
         return
     end
 
+    -- A mapping never fires while KOReader holds the node.
+    local text, timeout = T(_("Mapped %1 to %2."), label, action.title), 2
+    local mode = self:_mapperMode(dev)
+    if mode == MODE_KOREADER_ONLY then
+        text = text .. "\n" .. _("It won't fire while this device is set to KOReader only.")
+        timeout = 5
+    elseif mode == MAPPER_MODES[1] then
+        local node = mapper.findNode(dev.uniq or "")
+        if node and Device.input.opened_devices[node]
+                and self:_applyMapperMode(dev, MODE_KEYS_STILL_TYPE) then
+            text = text .. "\n" .. _("Button Mapper now handles this device.")
+            timeout = 5
+        end
+    end
+
     if touchmenu then
         -- Unwind to the device list, then rebuild it so the new mapping shows
         -- and the next button is one tap away.
@@ -901,8 +919,8 @@ function HIDPassthrough:mapperAssign(dev, section, key, label, action, device_de
         touchmenu:updateItems(1)
     end
     UIManager:show(InfoMessage:new{
-        text = T(_("Mapped %1 to %2."), label, action.title),
-        timeout = 2,
+        text = text,
+        timeout = timeout,
     })
 end
 
