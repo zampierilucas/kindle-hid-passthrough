@@ -34,6 +34,7 @@ from bumble.hci import (
     OwnAddressType,
     Role,
 )
+from bumble.host import Host
 from bumble.l2cap import (
     L2CAP_CONNECTION_PARAMETERS_ACCEPTED_RESULT,
     ChannelManager,
@@ -42,6 +43,7 @@ from bumble.l2cap import (
 )
 from bumble.utils import EventWatcher
 
+from bt_setup import chip
 from config import Protocol, config, normalize_addr, clean_device_name
 from logging_utils import errstr, log
 
@@ -198,15 +200,36 @@ class BLEMixin:
         log.success(f"[BLE] {self._format_device(session.address)} receiving HID reports")
         self._relax_ble_interval(session.connection)
 
+    def _slow_ble_params(self, connection, interval_min, interval_max, latency):
+        """Raise a too short interval, keeping how often the peripheral must wake."""
+        floor = chip().ble_min_interval
+        if interval_min >= floor or normalize_addr(str(connection.peer_address)) in self._ble_strict:
+            return interval_min, interval_max, latency
+        if interval_max >= floor:
+            return floor, interval_max, latency
+        return floor, floor, max((latency + 1) * interval_max // floor - 1, 0)
+
+    def _on_ll_conn_param_request(self, event):
+        """Answer a link layer parameter request, slowed down like the L2CAP ones."""
+        connection = self.device.lookup_connection(event.connection_handle)
+        if connection is not None:
+            log.info(f"[BLE] {connection.peer_address} requested interval "
+                     f"{event.interval_min * 1.25}-{event.interval_max * 1.25}ms, "
+                     f"latency {event.max_latency} (link layer)")
+            event.interval_min, event.interval_max, event.max_latency = self._slow_ble_params(
+                connection, event.interval_min, event.interval_max, event.max_latency)
+        Host.on_hci_le_remote_connection_parameter_request_event(self.device.host, event)
+
     def _relax_ble_interval(self, connection):
         """Leave the fast setup interval if the peripheral never asked for its own."""
+        floor = max(self.BLE_IDLE_INTERVAL[0], chip().ble_min_interval)
         if (connection in self._ble_param_requested
-                or connection.parameters.connection_interval >= self.BLE_IDLE_INTERVAL[0] * 1.25):
+                or connection.parameters.connection_interval >= floor * 1.25):
             return
         self._ble_param_updates[connection] = L2CAP_Connection_Parameter_Update_Request(
             identifier=0,
-            interval_min=self.BLE_IDLE_INTERVAL[0],
-            interval_max=self.BLE_IDLE_INTERVAL[1],
+            interval_min=floor,
+            interval_max=max(floor, self.BLE_IDLE_INTERVAL[1]),
             latency=0,
             timeout=self.BLE_SUPERVISION_TIMEOUT,
         )
@@ -239,7 +262,10 @@ class BLEMixin:
         try:
             session = next((s for s in self.sessions.values() if s.connection is connection), None)
             setup = session.setup_task if session else None
-            if setup and not setup.done() and self._ble_param_updates[connection].latency:
+            request = self._ble_param_updates[connection]
+            slowed = self._slow_ble_params(
+                connection, request.interval_min, request.interval_max, request.latency)
+            if setup and not setup.done() and (request.latency or slowed[0] != request.interval_min):
                 log.info(f"[BLE] Holding parameter update for {connection.peer_address} until setup ends")
                 await asyncio.wait({setup})
                 if setup.cancelled() or session.closed or not session.is_alive():
@@ -248,6 +274,8 @@ class BLEMixin:
             request = None
             while request is not self._ble_param_updates[connection]:
                 request = self._ble_param_updates[connection]
+                interval_min, interval_max, latency = self._slow_ble_params(
+                    connection, request.interval_min, request.interval_max, request.latency)
                 with closing(EventWatcher()) as watcher:
                     result = asyncio.get_running_loop().create_future()
                     watcher.once(connection, connection.EVENT_CONNECTION_PARAMETERS_UPDATE, lambda: result.set_result(0))
@@ -255,9 +283,9 @@ class BLEMixin:
                     watcher.once(connection, connection.EVENT_DISCONNECTION, lambda _: result.cancel())
                     status = await self.device.host.send_async_command(HCI_LE_Connection_Update_Command(
                         connection_handle=connection.handle,
-                        connection_interval_min=request.interval_min,
-                        connection_interval_max=request.interval_max,
-                        max_latency=request.latency,
+                        connection_interval_min=interval_min,
+                        connection_interval_max=interval_max,
+                        max_latency=latency,
                         supervision_timeout=request.timeout,
                         min_ce_length=0,
                         max_ce_length=0,
