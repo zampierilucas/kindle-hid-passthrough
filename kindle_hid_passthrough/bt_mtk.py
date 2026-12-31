@@ -5,6 +5,7 @@ import glob
 import os
 import signal
 import subprocess
+import threading
 import time
 
 from bt_chip import BtChip, run
@@ -157,9 +158,16 @@ def _evict_holders(device_path, settle):
 
 
 class MtkChip(BtChip):
+    def __init__(self, kindle):
+        super().__init__(kindle)
+        self._evict_lock = threading.Lock()
+
+    @property
+    def _device_path(self):
+        return self.kindle.device_path if self.kindle else '/dev/stpbt'
+
     def prepare(self):
-        device_path = self.kindle.device_path if self.kindle else '/dev/stpbt'
-        settle = config.bt_settle_time
+        device_path = self._device_path
         patterns = config.bt_module_patterns
         if patterns is None and self.kindle and self.kindle.kernel_module:
             patterns = [self.kindle.kernel_module]
@@ -181,12 +189,19 @@ class MtkChip(BtChip):
         if not os.path.exists(device_path):
             log.warning(f"{device_path} does not exist")
             return False
+        return self.reclaim()
+
+    def reclaim(self):
+        with self._evict_lock:
+            return self._free_node(self._device_path)
+
+    def _free_node(self, device_path):
         if not _find_holders(device_path):
             log.info(f"{device_path} is available")
             return True
 
         log.info(f"{device_path} is busy, identifying and evicting holders...")
-        _evict_holders(device_path, settle)
+        _evict_holders(device_path, config.bt_settle_time)
         if not _find_holders(device_path):
             log.info(f"{device_path} is now available")
             return True
