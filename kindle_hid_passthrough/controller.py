@@ -130,6 +130,8 @@ class DaemonController:
         if self.is_scanning:
             return
         self.scan_result = None
+        self._scan_live_devices = []
+        self.is_scanning = True  # Set immediately so status polls see it
         asyncio.run_coroutine_threadsafe(self._do_scan(), self.loop)
 
     def _on_device_found(self, device):
@@ -143,8 +145,6 @@ class DaemonController:
 
     async def _do_scan(self):
         async with self._op_lock:
-            self.is_scanning = True
-            self._scan_live_devices = []
             try:
                 await self.daemon.suspend()
                 config.validate_keystore()

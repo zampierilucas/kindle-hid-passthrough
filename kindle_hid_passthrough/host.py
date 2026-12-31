@@ -23,7 +23,7 @@ from bumble.hci import (
 )
 
 from ble import BLEMixin
-from bt_setup import ensure_uhid
+from bt_setup import chip, ensure_uhid
 from classic import ClassicMixin
 from config import Protocol, clean_device_name, config, get_version, normalize_addr
 from device_cache import DeviceCache
@@ -563,6 +563,8 @@ class HIDHost(ClassicMixin, BLEMixin):
         """
         while True:
             await asyncio.sleep(self.LINK_PROBE_INTERVAL)
+            if await asyncio.to_thread(chip().transport_stolen):
+                raise InvalidStateError("Stock Bluetooth took the chip back")
             for session in list(self.sessions.values()):
                 if session.closed or not session.is_alive():
                     continue
@@ -955,5 +957,4 @@ class HIDHost(ClassicMixin, BLEMixin):
             except Exception:
                 pass
             self.transport = None
-            from bt_setup import chip
             chip().on_transport_close()
