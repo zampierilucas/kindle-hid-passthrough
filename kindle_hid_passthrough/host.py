@@ -4,7 +4,7 @@
 import asyncio
 import time
 import weakref
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import List, Optional
 
 from bumble.core import InvalidStateError
@@ -19,9 +19,13 @@ from bumble.hci import (
     HCI_Error,
     HCI_LE_Set_Privacy_Mode_Command,
     HCI_Read_RSSI_Command,
+    HCI_StatusAndConnectionHandleReturnParameters,
+    HCI_SyncCommand,
     HCI_Write_Class_Of_Device_Command,
     HCI_Write_Local_Name_Command,
     HCI_Write_Scan_Enable_Command,
+    Role,
+    metadata,
 )
 
 from ble import BLEMixin
@@ -43,6 +47,15 @@ from uhid_handler import (
 )
 
 __all__ = ['HIDHost']
+
+
+@HCI_SyncCommand.sync_command(HCI_StatusAndConnectionHandleReturnParameters)
+@dataclass
+class HCI_Write_Link_Supervision_Timeout_Command(
+        HCI_SyncCommand[HCI_StatusAndConnectionHandleReturnParameters]):
+    """Bluetooth spec 7.3.42, not defined by bumble. Timeout in 0.625ms slots."""
+    handle: int = field(metadata=metadata(2))
+    link_supervision_timeout: int = field(metadata=metadata(2))
 
 
 @dataclass
@@ -110,7 +123,7 @@ class DeviceSession:
             return False
         if not hasattr(conn, 'handle') or conn.handle is None:
             return False
-        if getattr(conn, 'is_disconnected', False):
+        if self.drop_reason is not None:
             return False
         return True
 
@@ -183,6 +196,10 @@ class HIDHost(ClassicMixin, BLEMixin):
     FIRST_SESSION_TIMEOUT = 60.0
     SETUP_TIMEOUT = 45.0
     LINK_PROBE_INTERVAL = 30.0
+    CLASSIC_LINK_TIMEOUT = 2.0
+    CLASSIC_LINK_TIMEOUT_DELAY = 1.0
+    CLASSIC_LINK_TIMEOUT_TRIES = 5
+    CLASSIC_DROP_RETRY_DELAY = 0.5
 
     def __init__(self, transport_spec: str = None):
         self.transport_spec = transport_spec or config.transport
@@ -215,6 +232,7 @@ class HIDHost(ClassicMixin, BLEMixin):
         self.on_pointer_change = None
 
         self._sessions_changed = None
+        self._classic_dropped = None
         self._radio_lock = None
 
     @property
@@ -471,6 +489,7 @@ class HIDHost(ClassicMixin, BLEMixin):
     async def run(self):
         """Main run loop - serve all configured devices concurrently."""
         self._sessions_changed = asyncio.Event()
+        self._classic_dropped = asyncio.Event()
         self._radio_lock = asyncio.Lock()
 
         self._parse_devices()
@@ -596,6 +615,37 @@ class HIDHost(ClassicMixin, BLEMixin):
             log.debug(f"Link probe for handle {handle}: {errstr(e)}")
             return True
 
+    async def _limit_link_timeout(self, session: DeviceSession):
+        """Have the controller give up on a silent Classic link sooner.
+
+        The default of 20s outlasts a quick power cycle, and a device that
+        pages us while its old link still counts as up does not get in. Only
+        the central may change it, so take that role if the peer paged us. An
+        Xbox controller refuses the switch on some tries and allows the next.
+        """
+        error = None
+        for _ in range(self.CLASSIC_LINK_TIMEOUT_TRIES):
+            await asyncio.sleep(self.CLASSIC_LINK_TIMEOUT_DELAY)
+            connection = session.connection
+            if session.closed or connection is None:
+                return
+            try:
+                if connection.role != Role.CENTRAL:
+                    await asyncio.wait_for(
+                        connection.switch_role(Role.CENTRAL), timeout=5.0)
+                await self.device.host.send_command(
+                    HCI_Write_Link_Supervision_Timeout_Command(
+                        handle=connection.handle,
+                        link_supervision_timeout=round(self.CLASSIC_LINK_TIMEOUT / 0.000625)),
+                    check_result=True)
+            except Exception as e:
+                error = e
+                continue
+            log.info(f"[Classic] Link timeout set to {self.CLASSIC_LINK_TIMEOUT:g}s "
+                     f"for {self._format_device(session.address)}")
+            return
+        log.info(f"[Classic] Link timeout left at the default: {errstr(error)}")
+
     def _synthesize_disconnection(self, handle):
         """Hand Bumble the event the controller owed us for this handle.
 
@@ -675,6 +725,11 @@ class HIDHost(ClassicMixin, BLEMixin):
         if reason == 5 and session.protocol == Protocol.CLASSIC:
             log.info("[Classic] Authentication failure - will clear stale key and retry")
             session.auth_failure = True
+
+        # end_session drops the session first, so this is only a lost link.
+        if session.protocol == Protocol.CLASSIC and self._classic_dropped \
+                and self.sessions.get(session.address) is session:
+            self._classic_dropped.set()
 
         self._track_task(asyncio.create_task(self._teardown_session(session)))
 
@@ -832,6 +887,7 @@ class HIDHost(ClassicMixin, BLEMixin):
         self._pairing_session = None
 
         self._sessions_changed = asyncio.Event()
+        self._classic_dropped = asyncio.Event()
         self._radio_lock = asyncio.Lock()
 
         if session.is_alive():

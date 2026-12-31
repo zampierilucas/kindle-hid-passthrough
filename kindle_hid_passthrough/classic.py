@@ -445,10 +445,15 @@ class ClassicMixin:
 
             # Page scan catches powered-on devices instantly; active paging is
             # the fallback, so with live links yield the radio to them and wifi.
-            if self.sessions:
-                await asyncio.sleep(self.ACTIVE_RETRY_INTERVAL_CONNECTED)
-            else:
-                await asyncio.sleep(self.ACTIVE_RETRY_INTERVAL)
+            # A link that just dropped is worth paging without that wait.
+            interval = self.ACTIVE_RETRY_INTERVAL_CONNECTED if self.sessions \
+                else self.ACTIVE_RETRY_INTERVAL
+            try:
+                await asyncio.wait_for(self._classic_dropped.wait(), timeout=interval)
+            except asyncio.TimeoutError:
+                continue
+            self._classic_dropped.clear()
+            await asyncio.sleep(self.CLASSIC_DROP_RETRY_DELAY)
 
     def _classic_set_report_protocol(self, session):
         """Send HIDP SET_PROTOCOL(Report) on the control channel."""
@@ -468,6 +473,7 @@ class ClassicMixin:
             log.warning("[Classic] Using fallback descriptor")
         self._create_uhid_device(session)
         self.send_init_output_report(session)
+        self._track_task(asyncio.create_task(self._limit_link_timeout(session)))
 
     def _parse_hid_descriptor_list(self, session, data_element):
         """Parse HID Descriptor List from SDP."""
