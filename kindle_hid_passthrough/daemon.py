@@ -242,18 +242,19 @@ class HIDDaemon:
                 pass
 
 
-async def main():
+async def main(init_error=None):
     setup_daemon_logging(config.log_file)
 
     # Devices paired before the mapper was installed (or before this existed)
     # get their block on the next daemon start.
     button_mapper.register_all(config.get_all_devices())
 
-    prepare_bt()
-
     daemon = HIDDaemon()
     controller = DaemonController(daemon)
     controller.loop = asyncio.get_event_loop()
+    if init_error:
+        controller.init_error = init_error
+        controller.bt_enabled = False
 
     # Reap any cursor overlay orphaned by a previous daemon before we start.
     subprocess.run(['killall', '-q', 'mousecursor'], capture_output=True)
@@ -266,12 +267,22 @@ async def main():
             controller.request_cursor_stop()
     daemon.on_pointer_change = _cursor_for_pointer
 
-    # Start embedded API server
+    # Start embedded API server BEFORE BT hardware prep so BTManager can still
+    # display init errors and let the user submit a diagnostic report if BT
+    # bring-up fails on an unsupported or wedged Kindle.
     server = APIServer(('127.0.0.1', PORT), RequestHandler)
     server.controller = controller
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     server_thread.start()
     log.info(f"API server listening on port {PORT}")
+
+    if not init_error:
+        try:
+            if not prepare_bt():
+                controller.init_error = "Bluetooth hardware preparation failed (see logs)"
+        except Exception as e:
+            logger.error(f"Bluetooth preparation failed: {errstr(e)}")
+            controller.init_error = f"Bluetooth initialization failed: {errstr(e)}"
 
     monitor = PowerMonitor(controller)
     monitor.start()
@@ -289,21 +300,25 @@ async def main():
         loop.add_signal_handler(sig, on_signal)
 
     log.info(f"Kindle HID Passthrough v{get_version()} (daemon)")
-    daemon_task = asyncio.create_task(daemon.run())
+    if init_error:
+        log.error(f"Daemon running in report-only mode: {init_error}")
+        await shutdown.wait()
+    else:
+        daemon_task = asyncio.create_task(daemon.run())
 
-    await asyncio.wait(
-        [daemon_task, asyncio.create_task(shutdown.wait())],
-        return_when=asyncio.FIRST_COMPLETED,
-    )
+        await asyncio.wait(
+            [daemon_task, asyncio.create_task(shutdown.wait())],
+            return_when=asyncio.FIRST_COMPLETED,
+        )
 
-    if shutdown.is_set():
-        await daemon.stop()
-        if not daemon_task.done():
-            daemon_task.cancel()
-            try:
-                await daemon_task
-            except asyncio.CancelledError:
-                pass
+        if shutdown.is_set():
+            await daemon.stop()
+            if not daemon_task.done():
+                daemon_task.cancel()
+                try:
+                    await daemon_task
+                except asyncio.CancelledError:
+                    pass
 
     monitor.stop()
     server.shutdown()
