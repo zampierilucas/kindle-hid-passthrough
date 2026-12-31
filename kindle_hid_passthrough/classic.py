@@ -282,9 +282,7 @@ class ClassicMixin:
             lambda pdu: self._on_classic_interrupt_data(session, pdu),
             lambda: self._on_virtual_cable_unplug(session))
         self._register_session(session)
-        session.setup_task = self._track_task(asyncio.create_task(
-            self._run_session_setup(
-                session, self._setup_classic_session(session, old))))
+        self._start_session_setup(session, self._setup_classic_session(session, old))
         return session
 
     async def _setup_classic_session(self, session, old=None):
