@@ -9,6 +9,7 @@ Safe to run at any time: nothing here writes to the chip or the UART.
 import os
 import subprocess
 
+from bt_mtk import _STOCK_BT_JOBS, _find_holders
 from bt_setup import _node_ready
 from config import config, get_version
 from kindle_detect import (detect_codename, detect_kindle, read_serial,
@@ -161,6 +162,9 @@ def collect_diagnostics(redact_serial=True):
         _kv("ls -l", _sh(['ls', '-l', dev]))
         if os.path.exists(dev):
             _kv("holders (fuser)", _sh(['fuser', dev]) or "<none>")
+            for h in _find_holders(dev):
+                _kv("holder", f"{h['pid']} comm={h['comm'] or '?'} "
+                              f"uid={h['uid']} exe={h['exe'] or '?'}")
             if kindle and kindle.transport_scheme == 'serial':
                 _kv("live termios", _termios_flags(dev))
 
@@ -174,7 +178,10 @@ def collect_diagnostics(redact_serial=True):
     _hdr("Processes")
     _kv("bsa_server", _proc_line('bsa_server'))
     _kv("btd", _proc_line('btd'))
-    _kv("daemon (main.py)", _sh(['pgrep', '-f', 'main.py --daemon']) or "not running")
+    for job in _STOCK_BT_JOBS:
+        _kv(f"{job} (upstart)", _sh(['/sbin/initctl', 'status', job]) or "<none>")
+    daemon_pids = [_sh(['pgrep', '-f', p]) for p in ('ld-linux-armhf.', 'main.py --daemon')]
+    _kv("daemon", ' '.join(' '.join(daemon_pids).split()) or "not running")
 
     _hdr("UHID")
     _kv("/dev/uhid", _node_ready('/dev/uhid'))
