@@ -37,6 +37,7 @@ from bumble.hci import (
 from bumble.l2cap import (
     L2CAP_CONNECTION_PARAMETERS_ACCEPTED_RESULT,
     ChannelManager,
+    L2CAP_Connection_Parameter_Update_Request,
     L2CAP_Connection_Parameter_Update_Response,
 )
 from bumble.utils import EventWatcher
@@ -55,6 +56,10 @@ class BLEMixin:
     """BLE methods for HIDHost."""
 
     BLE_INIT_WINDOW = 18.0
+    # Connection intervals in 1.25ms units, supervision timeout in 10ms units.
+    BLE_SETUP_INTERVAL = (6, 12)
+    BLE_IDLE_INTERVAL = (12, 24)
+    BLE_SUPERVISION_TIMEOUT = 500
     BLE_SCAN_WINDOW = 8.0
     BLE_PARAM_UPDATE_TIMEOUT = 45.0
     BLE_SCAN_START_RETRIES = 3
@@ -106,9 +111,13 @@ class BLEMixin:
         refused = 0
         while True:
             try:
+                self._ble_wake.clear()
                 missing = self._ble_missing_addresses()
                 if not missing:
-                    await asyncio.sleep(self.ACTIVE_RETRY_INTERVAL)
+                    try:
+                        await asyncio.wait_for(self._ble_wake.wait(), self.ACTIVE_RETRY_INTERVAL)
+                    except asyncio.TimeoutError:
+                        pass
                     continue
 
                 known = await self._seed_accept_list(missing)
@@ -165,10 +174,8 @@ class BLEMixin:
         session = self._new_session(addr, Protocol.BLE, connection)
         session.peer = Peer(connection)
         self._register_session(session)
-        session.setup_task = self._track_task(asyncio.create_task(
-            self._run_session_setup(
-                session,
-                self._setup_ble_session(session, matched_dev, match_kind, old))))
+        self._start_session_setup(
+            session, self._setup_ble_session(session, matched_dev, match_kind, old))
 
     async def _setup_ble_session(self, session, matched_dev=None, match_kind=None, old=None):
         """Pair or restore bonding, then bring up HID for one session."""
@@ -189,6 +196,21 @@ class BLEMixin:
         self._load_cached_descriptor(session)
         await self._setup_ble_hid(session)
         log.success(f"[BLE] {self._format_device(session.address)} receiving HID reports")
+        self._relax_ble_interval(session.connection)
+
+    def _relax_ble_interval(self, connection):
+        """Leave the fast setup interval if the peripheral never asked for its own."""
+        if (connection in self._ble_param_requested
+                or connection.parameters.connection_interval >= self.BLE_IDLE_INTERVAL[0] * 1.25):
+            return
+        self._ble_param_updates[connection] = L2CAP_Connection_Parameter_Update_Request(
+            identifier=0,
+            interval_min=self.BLE_IDLE_INTERVAL[0],
+            interval_max=self.BLE_IDLE_INTERVAL[1],
+            latency=0,
+            timeout=self.BLE_SUPERVISION_TIMEOUT,
+        )
+        self._track_task(asyncio.create_task(self._update_ble_conn_params(connection)))
 
     def _on_l2cap_conn_param_request(self, connection, cid, request):
         """Accept a peripheral's L2CAP parameter request, one LL update at a time."""
@@ -204,6 +226,7 @@ class BLEMixin:
             identifier=request.identifier,
             result=L2CAP_CONNECTION_PARAMETERS_ACCEPTED_RESULT,
         ))
+        self._ble_param_requested.add(connection)
         pending = connection in self._ble_param_updates
         self._ble_param_updates[connection] = request
         if pending:
@@ -222,25 +245,27 @@ class BLEMixin:
                 if setup.cancelled() or session.closed or not session.is_alive():
                     return
 
-            request = self._ble_param_updates[connection]
-            with closing(EventWatcher()) as watcher:
-                result = asyncio.get_running_loop().create_future()
-                watcher.once(connection, connection.EVENT_CONNECTION_PARAMETERS_UPDATE, lambda: result.set_result(0))
-                watcher.once(connection, connection.EVENT_CONNECTION_PARAMETERS_UPDATE_FAILURE, result.set_result)
-                watcher.once(connection, connection.EVENT_DISCONNECTION, lambda _: result.cancel())
-                status = await self.device.host.send_async_command(HCI_LE_Connection_Update_Command(
-                    connection_handle=connection.handle,
-                    connection_interval_min=request.interval_min,
-                    connection_interval_max=request.interval_max,
-                    max_latency=request.latency,
-                    supervision_timeout=request.timeout,
-                    min_ce_length=0,
-                    max_ce_length=0,
-                ), check_status=False)
-                if not status:
-                    status = await asyncio.wait_for(result, self.BLE_PARAM_UPDATE_TIMEOUT)
-            if status:
-                log.warning(f"[BLE] Connection parameter update failed: {HCI_Constant.error_name(status)}")
+            request = None
+            while request is not self._ble_param_updates[connection]:
+                request = self._ble_param_updates[connection]
+                with closing(EventWatcher()) as watcher:
+                    result = asyncio.get_running_loop().create_future()
+                    watcher.once(connection, connection.EVENT_CONNECTION_PARAMETERS_UPDATE, lambda: result.set_result(0))
+                    watcher.once(connection, connection.EVENT_CONNECTION_PARAMETERS_UPDATE_FAILURE, result.set_result)
+                    watcher.once(connection, connection.EVENT_DISCONNECTION, lambda _: result.cancel())
+                    status = await self.device.host.send_async_command(HCI_LE_Connection_Update_Command(
+                        connection_handle=connection.handle,
+                        connection_interval_min=request.interval_min,
+                        connection_interval_max=request.interval_max,
+                        max_latency=request.latency,
+                        supervision_timeout=request.timeout,
+                        min_ce_length=0,
+                        max_ce_length=0,
+                    ), check_status=False)
+                    if not status:
+                        status = await asyncio.wait_for(result, self.BLE_PARAM_UPDATE_TIMEOUT)
+                if status:
+                    log.warning(f"[BLE] Connection parameter update failed: {HCI_Constant.error_name(status)}")
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -329,10 +354,10 @@ class BLEMixin:
                     peer_address_type=peer.address_type if peer is not None else 0,
                     peer_address=peer if peer is not None else Address.ANY,
                     own_address_type=OwnAddressType.PUBLIC,
-                    connection_interval_min=12,
-                    connection_interval_max=24,
+                    connection_interval_min=self.BLE_SETUP_INTERVAL[0],
+                    connection_interval_max=self.BLE_SETUP_INTERVAL[1],
                     max_latency=0,
-                    supervision_timeout=500,
+                    supervision_timeout=self.BLE_SUPERVISION_TIMEOUT,
                     min_ce_length=0,
                     max_ce_length=0,
                 ), check_result=True)
