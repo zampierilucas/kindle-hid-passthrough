@@ -178,9 +178,14 @@ async def _open_transport_with_recovery(spec: str):
             raise
         device_path = spec[5:]
         n = _release_leaked_fds(device_path)
-        if n == 0:
-            raise
-        log.warning(f"Released {n} leaked fd(s) for {device_path}, retrying")
+        if n:
+            log.warning(f"Released {n} leaked fd(s) for {device_path}, retrying")
+        else:
+            from bt_setup import chip
+            if not await asyncio.to_thread(chip().reclaim):
+                raise
+            await asyncio.to_thread(chip().pre_open)
+            log.warning(f"Reclaimed {device_path}, retrying")
         return await asyncio.wait_for(
             _open(spec), timeout=config.transport_timeout)
 

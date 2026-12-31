@@ -85,6 +85,10 @@ class BtChip:
         """Bring the BT device to a state where the transport can open."""
         return True
 
+    def reclaim(self) -> bool:
+        """Take the BT node back after an open hit EBUSY. True if it is free."""
+        return False
+
     def pre_open(self):
         """Run before the HCI transport opens, to wake/verify the chip."""
 
