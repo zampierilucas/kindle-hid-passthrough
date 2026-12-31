@@ -193,7 +193,7 @@ class HIDHost(ClassicMixin, BLEMixin):
         self._closing_connections = set()
 
         self._connection_tasks: set = set()
-        self._ble_param_updates: set = set()
+        self._ble_param_updates: dict = {}
 
         self.classic_devices: List[DeviceConfig] = []
         self.ble_devices: List[DeviceConfig] = []
