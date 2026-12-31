@@ -76,6 +76,7 @@ Kindles older than 2016 (Paperwhite 3, Voyage, Kindle 7th gen and earlier) have 
 | Device | Link | Kindle | Notes |
 |---|---|---|---|
 | AB Shutter3 | BLE | PW6 | Dropped key events fixed in v3.15.0, not yet retested by the reporter [#179](https://github.com/zampierilucas/kindle-hid-passthrough/issues/179) |
+| AMAZEAR D16 | BLE | Oasis 3 | Shows up as `pj37`. Page turns and brightness work, button mappings surviving a reconnect needs the fix from [#341](https://github.com/zampierilucas/kindle-hid-passthrough/issues/341) |
 | AR remote | BLE | PW6 | [#180](https://github.com/zampierilucas/kindle-hid-passthrough/issues/180) |
 | BLE-M3 | BLE | | Battery level can't be read, the remote only exposes a vendor service [#222](https://github.com/zampierilucas/kindle-hid-passthrough/issues/222) |
 | BLE-M9 | BLE | PW6 | Needs v3.17.1 [#275](https://github.com/zampierilucas/kindle-hid-passthrough/issues/275) |

@@ -126,6 +126,7 @@ end
 
 -- Declared above _attachInput, which fills it.
 local input_fds = {}
+local releaseNode
 
 -- KOReader drops EV_KEY events whose code isn't in event_map. Fill the gaps
 -- additively; re-applied on connect/disconnect since externalkeyboard swaps
@@ -337,9 +338,32 @@ end
 function HIDPassthrough:onEvdevInputInsert(path)
     logger.info("HIDPassthrough: input added", path, describeInput(path))
     UIManager:scheduleIn(1, function()
-        self:_attachInput(path, true)
+        if self:_mapperHolds(path) then
+            releaseNode(path)
+        else
+            self:_attachInput(path, true)
+        end
         self:_updateFooter()
     end)
+end
+
+function HIDPassthrough:_mapperHolds(path)
+    local mapper = self:_mapper()
+    local f = io.open("/sys/class/input/" .. path:match("[^/]+$") .. "/device/uniq", "r")
+    local uniq = f and f:read("*l")
+    if f then f:close() end
+    if not uniq or uniq == "" then return false end
+    f = io.open(mapper.CONFIG, "r")
+    local text = f and f:read("*a")
+    if f then f:close() end
+    if not text then return false end
+    for dummy, dev in ipairs(mapper.deviceBlocks(text)) do -- luacheck: ignore dummy
+        if dev.uniq and mapper.bareAddr(dev.uniq) == mapper.bareAddr(uniq)
+            and mapper.sectionValue(text, "device." .. dev.id, "grab") == "true" then
+            return true
+        end
+    end
+    return false
 end
 
 function HIDPassthrough:onEvdevInputRemove(path)
@@ -467,7 +491,7 @@ end
 -- Only one process can hold an evdev grab, and KOReader takes one on every
 -- node it opens. So the mapper cannot claim a keyboard while KOReader has it,
 -- and the mode the user picked has to be matched by actually letting go.
-local function releaseNode(path)
+function releaseNode(path)
     input_fds[path] = nil
     local ok, err = pcall(Device.input.close, Device.input, path)
     if ok then
