@@ -77,6 +77,13 @@ local function closeNotifications()
     end
 end
 
+local function topWidget()
+    for i = #UIManager._window_stack, 1, -1 do
+        local widget = UIManager._window_stack[i].widget
+        if not widget.toast then return widget end
+    end
+end
+
 -- Page buttons send GotoViewRel, which only the reader handles. When a menu,
 -- list or the file browser is on top instead, turn its page: those widgets
 -- answer NextPage/PrevPage, the events physical page keys raise.
@@ -84,14 +91,7 @@ local function sendPageEvent(args, n)
     if args[1] ~= "GotoViewRel" or n ~= 2 or type(args[2]) ~= "number" then
         return false
     end
-    local top
-    for i = #UIManager._window_stack, 1, -1 do
-        local widget = UIManager._window_stack[i].widget
-        if not widget.toast then
-            top = widget
-            break
-        end
-    end
+    local top = topWidget()
     local ReaderUI = package.loaded["apps/reader/readerui"]
     if not top or (ReaderUI and top == ReaderUI.instance) then
         return false
@@ -103,6 +103,17 @@ local function sendPageEvent(args, n)
         end
     end
     return true
+end
+
+local function sendEvent(event)
+    local ReaderUI = package.loaded["apps/reader/readerui"]
+    local FileManager = package.loaded["apps/filemanager/filemanager"]
+    local ui = ReaderUI and ReaderUI.instance or FileManager and FileManager.instance
+    local covered = ui and topWidget() ~= ui
+    UIManager:sendEvent(event)
+    if covered and ui.devicelistener then
+        ui.devicelistener:handleEvent(event)
+    end
 end
 
 local function onRequest(data, client)
@@ -117,7 +128,7 @@ local function onRequest(data, client)
             -- and KOReader drops every popup.
             Notification:resetNotifySource()
             if not sendPageEvent(args, n) then
-                UIManager:sendEvent(Event:new(table.unpack(args, 1, n)))
+                sendEvent(Event:new(table.unpack(args, 1, n)))
             end
         end)
         code, body = "200 OK", "OK"
