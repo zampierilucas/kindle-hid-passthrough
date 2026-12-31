@@ -15,6 +15,11 @@ from bumble.hci import Role
 from bumble.utils import EventEmitter
 
 
+@pytest.fixture(autouse=True)
+def no_floor(monkeypatch):
+    monkeypatch.setattr(ble, 'chip', lambda: SimpleNamespace(ble_min_interval=0))
+
+
 class Connection(EventEmitter):
     role = Role.CENTRAL
     peer_address = 'AA:BB:CC:DD:EE:FF'
@@ -35,6 +40,7 @@ def param_host(on_update=None):
     host.tasks = []
     host._ble_param_updates = {}
     host._ble_param_requested = weakref.WeakSet()
+    host._ble_strict = set()
     host._track_task = lambda task: host.tasks.append(task) or task
 
     async def send(command, check_status):
@@ -179,3 +185,62 @@ def test_teardown_wakes_the_handler_only_when_a_retry_makes_sense(uhid_device, d
         await host._teardown_session(session)
         return host._ble_wake.is_set()
     assert asyncio.run(run()) is wakes
+
+
+@pytest.fixture
+def mtk(monkeypatch):
+    monkeypatch.setattr(ble, 'chip', lambda: SimpleNamespace(ble_min_interval=24))
+
+
+@pytest.mark.parametrize('asked, applied', [
+    ((6, 12, 0), (24, 24, 0)),
+    ((12, 12, 30), (24, 24, 14)),
+    ((12, 24, 4), (24, 24, 4)),
+    ((16, 32, 10), (24, 32, 10)),
+    ((40, 60, 2), (40, 60, 2)),
+])
+def test_short_intervals_are_slowed_for_wifi(mtk, asked, applied):
+    assert param_host()._slow_ble_params(Connection(), *asked) == applied
+
+
+def test_strict_device_gets_what_it_asked_for(mtk):
+    host = param_host()
+    host._ble_strict.add(Connection.peer_address)
+    assert host._slow_ble_params(Connection(), 6, 12, 0) == (6, 12, 0)
+
+
+def test_requests_are_slowed_after_setup(mtk):
+    async def run():
+        host = param_host()
+        host.connection = Connection()
+        setup = asyncio.create_task(asyncio.sleep(0.05))
+        host.sessions['x'] = SimpleNamespace(
+            connection=host.connection, setup_task=setup, closed=False, is_alive=lambda: True)
+        host._on_l2cap_conn_param_request(
+            host.connection, 5, SimpleNamespace(identifier=1, interval_min=6, interval_max=12, latency=0, timeout=300))
+        await asyncio.sleep(0.01)
+        assert not host.sent
+        await settle(host)
+        return host
+    assert asyncio.run(run()).sent == [(24, 24, 0)]
+
+
+def test_link_layer_request_is_slowed(mtk, monkeypatch):
+    answered = []
+    monkeypatch.setattr(ble.Host, 'on_hci_le_remote_connection_parameter_request_event',
+                        lambda self, event: answered.append(event))
+    host = param_host()
+    host.device.lookup_connection = lambda handle: Connection()
+    host._on_ll_conn_param_request(
+        SimpleNamespace(connection_handle=1, interval_min=6, interval_max=12, max_latency=0, timeout=300))
+    assert (answered[0].interval_min, answered[0].interval_max) == (24, 24)
+
+
+def test_relaxing_respects_the_floor(mtk):
+    async def run():
+        host = param_host()
+        host.connection = Connection(interval=22.5)
+        host._relax_ble_interval(host.connection)
+        await settle(host)
+        return host
+    assert asyncio.run(run()).sent == [(24, 24, 0)]

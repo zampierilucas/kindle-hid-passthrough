@@ -78,6 +78,9 @@ class BtChip:
     # True -> HCI runs over a real UART that can drop bytes (issue #120)
     uart_hci = False
 
+    # Shortest BLE connection interval to run, in 1.25ms units (issue #328)
+    ble_min_interval = 0
+
     def __init__(self, kindle):
         self.kindle = kindle
 

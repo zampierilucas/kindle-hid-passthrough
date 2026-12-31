@@ -158,6 +158,9 @@ def _evict_holders(device_path, settle):
 
 
 class MtkChip(BtChip):
+    # Wi-Fi shares the radio and stalls when BLE wakes it every 15ms or less.
+    ble_min_interval = 24
+
     def __init__(self, kindle):
         super().__init__(kindle)
         self._evict_lock = threading.Lock()

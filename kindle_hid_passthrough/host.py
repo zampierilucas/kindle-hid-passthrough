@@ -13,6 +13,7 @@ from bumble.hci import (
     HCI_CONNECTION_TIMEOUT_ERROR,
     HCI_LE_SET_PRIVACY_MODE_COMMAND,
     HCI_SUCCESS,
+    HCI_UNACCEPTABLE_CONNECTION_PARAMETERS_ERROR,
     HCI_UNKNOWN_CONNECTION_IDENTIFIER_ERROR,
     HCI_Constant,
     HCI_Disconnection_Complete_Event,
@@ -214,6 +215,7 @@ class HIDHost(ClassicMixin, BLEMixin):
         self._connection_tasks: set = set()
         self._ble_param_updates: dict = {}
         self._ble_param_requested = weakref.WeakSet()
+        self._ble_strict = set()
         self._ble_wake = asyncio.Event()
 
         self.classic_devices: List[DeviceConfig] = []
@@ -404,6 +406,8 @@ class HIDHost(ClassicMixin, BLEMixin):
             self.transport_spec, configure=configure)
         self.device.l2cap_channel_manager.on_l2cap_connection_parameter_update_request = \
             self._on_l2cap_conn_param_request
+        self.device.host.on_hci_le_remote_connection_parameter_request_event = \
+            self._on_ll_conn_param_request
         if pairing:
             install_legacy_pin_handler(self.device)
 
@@ -721,6 +725,8 @@ class HIDHost(ClassicMixin, BLEMixin):
             log.info(f"[BLE] Link had interval {params.connection_interval}ms, "
                      f"latency {params.peripheral_latency}, "
                      f"timeout {params.supervision_timeout}ms")
+        if reason == HCI_UNACCEPTABLE_CONNECTION_PARAMETERS_ERROR:
+            self._ble_strict.add(session.address)
 
         if reason == 5 and session.protocol == Protocol.CLASSIC:
             log.info("[Classic] Authentication failure - will clear stale key and retry")
