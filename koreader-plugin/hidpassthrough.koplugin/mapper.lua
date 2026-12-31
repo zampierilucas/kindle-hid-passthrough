@@ -107,6 +107,13 @@ function M.setRunning(on)
     end
 end
 
+function M.running()
+    local p = io.popen("/sbin/initctl status kindle-button-mapper 2>/dev/null")
+    local out = p and p:read("*a") or ""
+    if p then p:close() end
+    return out:find("start/running", 1, true) ~= nil
+end
+
 function M.getConfig()
     return request("GET", "/config")
 end

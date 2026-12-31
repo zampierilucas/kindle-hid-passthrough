@@ -291,6 +291,15 @@ local function describeInput(path)
     return name, #types > 0 and table.concat(types, ",") or "unknown"
 end
 
+local function isJoystick(path)
+    local FBInkInput = ffi.loadlib("fbink_input", 1)
+    local dev = FBInkInput.fbink_input_check(path, C.INPUT_JOYSTICK, 0, C.SCAN_ONLY)
+    if dev == nil then return false end
+    local matched = dev.matched
+    C.free(dev)
+    return matched
+end
+
 local function inputLines(sep)
     local paths = {}
     for name in lfs.dir("/dev/input") do
@@ -333,45 +342,68 @@ function HIDPassthrough:showInputDiagnostics()
     })
 end
 
--- An insert is always a new device, so force the re-open. One second, not
--- externalkeyboard's half, so a real keyboard reaches it first.
+-- An insert is always a new device, so force the re-open. The event can beat
+-- the node, so retry until it exists.
 function HIDPassthrough:onEvdevInputInsert(path)
     logger.info("HIDPassthrough: input added", path, describeInput(path))
+    local function attach(tries)
+        if not lfs.attributes(path, "mode") then
+            if tries > 1 then UIManager:scheduleIn(0.05, attach, tries - 1) end
+        elseif not self:_mapperTakes(path) then
+            self:_attachInput(path, true)
+        end
+    end
+    attach(40)
+    -- externalkeyboard acts after half a second: it may have opened a node
+    -- that is the mapper's, or swapped the event map.
     UIManager:scheduleIn(1, function()
         if self:_mapperHolds(path) then
             releaseNode(path)
-        else
-            self:_attachInput(path, true)
+        elseif input_fds[path] then
+            self:_extendEventMap()
         end
         self:_updateFooter()
     end)
 end
 
-function HIDPassthrough:_mapperHolds(path)
+-- The mapper's config section for a node, as a getter, or nil.
+function HIDPassthrough:_mapperSection(path)
     local mapper = self:_mapper()
     local f = io.open("/sys/class/input/" .. path:match("[^/]+$") .. "/device/uniq", "r")
     local uniq = f and f:read("*l")
     if f then f:close() end
-    if not uniq or uniq == "" then return false end
+    if not uniq or uniq == "" then return end
     f = io.open(mapper.CONFIG, "r")
     local text = f and f:read("*a")
     if f then f:close() end
-    if not text then return false end
+    if not text then return end
     for dummy, dev in ipairs(mapper.deviceBlocks(text)) do -- luacheck: ignore dummy
-        if dev.uniq and mapper.bareAddr(dev.uniq) == mapper.bareAddr(uniq)
-            and mapper.sectionValue(text, "device." .. dev.id, "grab") == "true" then
-            return true
+        if dev.uniq and mapper.bareAddr(dev.uniq) == mapper.bareAddr(uniq) then
+            return function(key) return mapper.sectionValue(text, "device." .. dev.id, key) end
         end
     end
-    return false
+end
+
+function HIDPassthrough:_mapperHolds(path)
+    local get = self:_mapperSection(path)
+    return get ~= nil and get("grab") == "true"
+end
+
+-- Whether to leave a new node to the mapper. Only one process can hold the
+-- grab, and without an explicit mode the mapper wants it for gamepads and mice.
+function HIDPassthrough:_mapperTakes(path)
+    local get = self:_mapperSection(path)
+    if not get then return false end
+    local grab = get("grab")
+    if grab then return grab == "true" end
+    if (get("type") or ""):lower() ~= "mouse" and not isJoystick(path) then return false end
+    return self:_mapper().running()
 end
 
 function HIDPassthrough:onEvdevInputRemove(path)
     logger.info("HIDPassthrough: input removed", path)
-    UIManager:scheduleIn(1, function()
-        self:_detachInput(path)
-        self:_updateFooter()
-    end)
+    self:_detachInput(path)
+    UIManager:scheduleIn(1, function() self:_updateFooter() end)
 end
 
 ------------------------------------------------------------------------------
